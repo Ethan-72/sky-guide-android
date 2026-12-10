@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.LoginActivity
 import com.ethan72.skyguide.R
@@ -31,6 +32,13 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         view.findViewById<View>(R.id.btnDarkMode).setOnClickListener(comingSoon)
         view.findViewById<View>(R.id.btnLanguage).setOnClickListener(comingSoon)
         view.findViewById<View>(R.id.btnAdmin).setOnClickListener(comingSoon)
+        view.findViewById<View>(R.id.btnAbout).setOnClickListener {
+            AlertDialog.Builder(ctx)
+                .setTitle(R.string.profile_about)
+                .setMessage(R.string.about_disclaimer)
+                .setPositiveButton(R.string.action_got_it, null)
+                .show()
+        }
 
         view.findViewById<View>(R.id.btnLogout).setOnClickListener {
             val token = SessionStore.accessToken(ctx)

@@ -52,6 +52,15 @@
         android:text="@string/profile_admin"
         android:textColor="@color/text_primary" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAbout"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/profile_about"
+        android:textColor="@color/text_primary" />
+
     <View
         android:layout_width="0dp"
         android:layout_height="0dp"
