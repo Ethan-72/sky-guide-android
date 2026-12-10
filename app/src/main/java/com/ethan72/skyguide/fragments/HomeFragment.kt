@@ -76,11 +76,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 request: WebResourceRequest?,
                 error: WebResourceError?
             ) {
-                Toast.makeText(
-                    requireContext(),
-                    R.string.webview_load_error,
-                    Toast.LENGTH_SHORT
-                ).show()
+                // 远程图片/接口失败由 H5 自己展示占位，只有主文档失败才提示整页加载失败。
+                if (request?.isForMainFrame == true) {
+                    Toast.makeText(
+                        requireContext(),
+                        R.string.webview_load_error,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
 
