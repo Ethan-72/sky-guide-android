@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- 星空背景渐变 -->
+    <color name="sky_bg_top">#FF0A0B10</color>
+    <color name="sky_bg_bottom">#FF07080B</color>
+
+    <!-- 玻璃卡片 / 描边：白色 18% -->
+    <color name="glass_white_18">#2EFFFFFF</color>
+
+    <!-- 文字层级 -->
+    <color name="text_primary">#FFFFFFFF</color>
+    <color name="text_secondary">#B3FFFFFF</color>
+    <color name="text_tertiary">#80FFFFFF</color>
+
+    <!-- 强调色（按钮渐变两端） -->
+    <color name="accent_sky">#FF7FD6FF</color>
+    <color name="accent_violet">#FFA9A0FF</color>
+
+    <!-- 主按钮文字色 -->
+    <color name="btn_text_on_accent">#FF06121B</color>
+
+    <!-- 输入框 -->
+    <color name="field_bg">#1FFFFFFF</color>
+    <color name="field_stroke">#2EFFFFFF</color>
+
+    <!-- 幽灵按钮描边：白色 25% -->
+    <color name="ghost_stroke">#40FFFFFF</color>
+
+    <!-- 点击涟漪 -->
+    <color name="ripple_white">#33FFFFFF</color>
+</resources>

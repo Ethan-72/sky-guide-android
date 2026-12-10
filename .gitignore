@@ -1,0 +1,35 @@
+# ---------- 构建产物与缓存 ----------
+/build
+app/build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ---------- IDE ----------
+.idea/
+*.iml
+*.hprof
+
+# ---------- 本地环境（含本机 SDK 路径，禁止提交） ----------
+local.properties
+
+# ---------- 密钥、环境变量、签名文件（禁止提交） ----------
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+google-services.json
+service-account*.json
+
+# ---------- 系统文件 ----------
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TextInputLayout 描边色：默认白色 18%，聚焦时使用强调色 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:color="@color/accent_sky"
+        android:state_focused="true" />
+    <item
+        android:color="@color/field_stroke" />
+</selector>

@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 夜间星空背景：深黑竖向渐变打底 + 若干低透明度星点，纯 XML 矢量实现，不依赖位图 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 打底：竖向渐变 #0A0B10 -> #07080B -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="@color/sky_bg_bottom"
+                android:startColor="@color/sky_bg_top"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 星点：上半区 -->
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|left"
+        android:left="28dp"
+        android:top="44dp">
+        <shape android:shape="oval">
+            <solid android:color="#CCFFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|left"
+        android:left="96dp"
+        android:top="22dp">
+        <shape android:shape="oval">
+            <solid android:color="#66FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="3dp"
+        android:height="3dp"
+        android:gravity="top|left"
+        android:left="150dp"
+        android:top="70dp">
+        <shape android:shape="oval">
+            <solid android:color="#99FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|right"
+        android:right="40dp"
+        android:top="36dp">
+        <shape android:shape="oval">
+            <solid android:color="#B3FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|right"
+        android:right="96dp"
+        android:top="92dp">
+        <shape android:shape="oval">
+            <solid android:color="#80FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|left"
+        android:left="48dp"
+        android:top="130dp">
+        <shape android:shape="oval">
+            <solid android:color="#4DFFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|left"
+        android:left="210dp"
+        android:top="118dp">
+        <shape android:shape="oval">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|left"
+        android:left="270dp"
+        android:top="190dp">
+        <shape android:shape="oval">
+            <solid android:color="#B3FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|right"
+        android:right="24dp"
+        android:top="150dp">
+        <shape android:shape="oval">
+            <solid android:color="#8CFFFFFF" />
+        </shape>
+    </item>
+
+    <!-- 星点：中部区域 -->
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|left"
+        android:left="70dp"
+        android:top="205dp">
+        <shape android:shape="oval">
+            <solid android:color="#73FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|right"
+        android:right="70dp"
+        android:top="225dp">
+        <shape android:shape="oval">
+            <solid android:color="#59FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|left"
+        android:left="310dp"
+        android:top="250dp">
+        <shape android:shape="oval">
+            <solid android:color="#99FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|left"
+        android:left="200dp"
+        android:top="300dp">
+        <shape android:shape="oval">
+            <solid android:color="#66FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="3dp"
+        android:height="3dp"
+        android:gravity="top|right"
+        android:right="34dp"
+        android:top="310dp">
+        <shape android:shape="oval">
+            <solid android:color="#99FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="top|left"
+        android:left="120dp"
+        android:top="350dp">
+        <shape android:shape="oval">
+            <solid android:color="#80FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="top|right"
+        android:right="120dp"
+        android:top="400dp">
+        <shape android:shape="oval">
+            <solid android:color="#59FFFFFF" />
+        </shape>
+    </item>
+
+    <!-- 星点：下半区 -->
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="bottom|left"
+        android:bottom="120dp"
+        android:left="44dp">
+        <shape android:shape="oval">
+            <solid android:color="#8CFFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="bottom|right"
+        android:bottom="150dp"
+        android:right="60dp">
+        <shape android:shape="oval">
+            <solid android:color="#59FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="3dp"
+        android:height="3dp"
+        android:gravity="bottom|left"
+        android:bottom="60dp"
+        android:left="140dp">
+        <shape android:shape="oval">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="2dp"
+        android:height="2dp"
+        android:gravity="bottom|right"
+        android:bottom="56dp"
+        android:right="110dp">
+        <shape android:shape="oval">
+            <solid android:color="#73FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="bottom|left"
+        android:bottom="100dp"
+        android:left="250dp">
+        <shape android:shape="oval">
+            <solid android:color="#4DFFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1dp"
+        android:height="1dp"
+        android:gravity="bottom|right"
+        android:bottom="30dp"
+        android:right="24dp">
+        <shape android:shape="oval">
+            <solid android:color="#66FFFFFF" />
+        </shape>
+    </item>
+
+</layer-list>

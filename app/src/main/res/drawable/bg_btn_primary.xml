@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主按钮：横向渐变 #7FD6FF -> #A9A0FF + 胶囊圆角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:endColor="@color/accent_violet"
+        android:startColor="@color/accent_sky"
+        android:type="linear" />
+    <corners android:radius="32dp" />
+</shape>
