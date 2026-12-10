@@ -17,4 +17,27 @@
     <!-- Toast 提示 -->
     <string name="toast_login_wip">登录功能开发中</string>
     <string name="toast_register_wip">注册功能开发中</string>
+
+    <!-- A2 本地校验 -->
+    <string name="error_email_empty">请输入邮箱</string>
+    <string name="error_email_invalid">邮箱格式不正确，例如 sky@example.com</string>
+    <string name="error_password_empty">请输入密码</string>
+    <string name="error_password_too_short">密码至少 6 位</string>
+    <string name="toast_login_valid">校验通过，登录功能待接入</string>
+    <string name="toast_register_valid">校验通过，注册功能待接入</string>
+
+    <!-- A3 联网认证 -->
+    <string name="toast_not_configured">尚未配置 Supabase 地址与 anon key</string>
+    <string name="toast_login_ok">登录成功</string>
+    <string name="toast_signup_ok">注册成功，已自动登录</string>
+    <string name="toast_signup_confirm">注册成功，请到邮箱点确认链接后再登录</string>
+    <string name="toast_network_busy">请稍候，正在处理…</string>
+    <string name="btn_loading">处理中…</string>
+
+    <!-- A4 主界面 -->
+    <string name="account_current">当前账号：%1$s</string>
+    <string name="account_not_logged_in">未登录（游客模式）</string>
+    <string name="action_logout">退出登录</string>
+    <string name="action_settings">设置</string>
+    <string name="toast_coming_soon">后续开放</string>
 </resources>
