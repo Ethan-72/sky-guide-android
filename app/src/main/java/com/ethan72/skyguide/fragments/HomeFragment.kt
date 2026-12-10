@@ -46,7 +46,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         settings.setSupportZoom(false)
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
-        settings.allowFileAccess = false
+        // H5 已随 APK 打包，必须允许 WebView 读取 file:///android_asset 下的脚本与样式。
+        settings.allowFileAccess = true
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = true
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = true
         settings.userAgentString = settings.userAgentString + " SkyGuideAndroid/1.0"
 
         wv.webViewClient = object : WebViewClient() {
@@ -180,6 +185,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     companion object {
-        private const val SITE_URL = "https://ethan-72.github.io/sky-guide/"
+        private const val SITE_URL = "file:///android_asset/www/index.html"
     }
 }
