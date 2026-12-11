@@ -3,10 +3,13 @@ package com.ethan72.skyguide
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -35,6 +38,31 @@ data class FriendItem(
  * 关键点：/rest/v1 必须同时带 apikey 和用户的 access token，
  * 只用 anon key 作 Bearer 会让 RLS 以 anon 角色执行，查不到任何行。
  */
+/** 搜索到的用户档案。 */
+data class ProfileHit(
+    val id: String,
+    val nickname: String?,
+    val skyId: String?,
+    val avatarUrl: String?
+)
+
+/** 别人发来、还没处理的好友申请。 */
+data class FriendRequest(
+    val id: String,
+    val fromId: String,
+    val nickname: String?,
+    val skyId: String?
+)
+
+/** 一对一聊天消息。 */
+data class SocialMessage(
+    val id: String,
+    val senderId: String,
+    val receiverId: String,
+    val content: String,
+    val createdAt: String
+)
+
 object SupabaseSocialApi {
 
     private data class ProfileRow(
@@ -213,6 +241,211 @@ object SupabaseSocialApi {
                 Result.success(friends)
             } catch (e: Exception) {
                 Result.failure(e)
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    // ==================== 阶段四：真实加好友与一对一聊天 ====================
+
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun JSONObject.toHit(): ProfileHit = ProfileHit(
+        id = getString("id"),
+        nickname = optString("nickname").takeIf { it.isNotBlank() },
+        skyId = optString("sky_id").takeIf { it.isNotBlank() },
+        avatarUrl = optString("avatar_url").takeIf { it.isNotBlank() }
+    )
+
+    private fun write(
+        ctx: Context,
+        path: String,
+        method: String,
+        body: String,
+        prefer: String? = null
+    ): String {
+        val builder = Request.Builder().url(baseUrl() + path)
+        val payload = body.toRequestBody(jsonMedia)
+        if (method == "POST") builder.post(payload) else builder.patch(payload)
+        addHeaders(builder, ctx)
+        builder.addHeader("Content-Type", "application/json")
+        if (prefer != null) builder.addHeader("Prefer", prefer)
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("HTTP ${response.code}: ${text.take(200)}")
+            }
+            return text
+        }
+    }
+
+    private fun loadProfiles(ctx: Context, ids: List<String>): Map<String, ProfileHit> {
+        if (ids.isEmpty()) return emptyMap()
+        val filter = ids.distinct().joinToString(",") { enc(it) }
+        val body = get(
+            ctx,
+            "/rest/v1/profiles?select=id,nickname,sky_id,avatar_url&id=in.($filter)"
+        )
+        val arr = JSONArray(body)
+        val map = HashMap<String, ProfileHit>()
+        for (i in 0 until arr.length()) {
+            val hit = arr.getJSONObject(i).toHit()
+            map[hit.id] = hit
+        }
+        return map
+    }
+
+    /** 按星空 ID 精确搜索用户；没有匹配返回 null。 */
+    fun searchBySkyId(ctx: Context, skyId: String, callback: (Result<ProfileHit?>) -> Unit) {
+        val keyword = skyId.trim()
+        if (keyword.isBlank()) {
+            callback(Result.success(null))
+            return
+        }
+        executor.execute {
+            val result = runCatching {
+                val body = get(
+                    ctx,
+                    "/rest/v1/profiles?select=id,nickname,sky_id,avatar_url&sky_id=eq.${enc(keyword)}&limit=1"
+                )
+                val arr = JSONArray(body)
+                if (arr.length() == 0) null else arr.getJSONObject(0).toHit()
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 发送好友申请：friends(user_id=我, friend_id=对方, status=pending)。 */
+    fun sendFriendRequest(ctx: Context, targetId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                if (uid == targetId) throw IllegalStateException("不能添加自己")
+                write(
+                    ctx,
+                    "/rest/v1/friends",
+                    "POST",
+                    JSONObject()
+                        .put("user_id", uid)
+                        .put("friend_id", targetId)
+                        .put("status", "pending")
+                        .toString()
+                )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 拉取别人发给我、还没处理的好友申请。 */
+    fun fetchIncomingRequests(ctx: Context, callback: (Result<List<FriendRequest>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val body = get(
+                    ctx,
+                    "/rest/v1/friends?select=id,user_id,created_at&friend_id=eq.$uid&status=eq.pending&order=created_at.desc"
+                )
+                val arr = JSONArray(body)
+                if (arr.length() == 0) {
+                    emptyList<FriendRequest>()
+                } else {
+                    val fromIds = ArrayList<String>()
+                    for (i in 0 until arr.length()) fromIds.add(arr.getJSONObject(i).getString("user_id"))
+                    val profiles = loadProfiles(ctx, fromIds)
+                    val list = ArrayList<FriendRequest>()
+                    for (i in 0 until arr.length()) {
+                        val row = arr.getJSONObject(i)
+                        val fromId = row.getString("user_id")
+                        val profile = profiles[fromId]
+                        list.add(
+                            FriendRequest(
+                                id = row.getString("id"),
+                                fromId = fromId,
+                                nickname = profile?.nickname,
+                                skyId = profile?.skyId
+                            )
+                        )
+                    }
+                    list
+                }
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 同意好友申请：status 改为 accepted。 */
+    fun acceptRequest(ctx: Context, requestId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                write(
+                    ctx,
+                    "/rest/v1/friends?id=eq.${enc(requestId)}",
+                    "PATCH",
+                    JSONObject().put("status", "accepted").toString()
+                )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 拉取我和某人的历史消息，按时间升序。 */
+    fun fetchMessages(ctx: Context, peerId: String, callback: (Result<List<SocialMessage>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val filter = "or=(and(sender_id.eq.$uid,receiver_id.eq.$peerId)," +
+                    "and(sender_id.eq.$peerId,receiver_id.eq.$uid))"
+                val body = get(
+                    ctx,
+                    "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at&" +
+                        "$filter&order=created_at.asc&limit=300"
+                )
+                val arr = JSONArray(body)
+                val list = ArrayList<SocialMessage>()
+                for (i in 0 until arr.length()) {
+                    val row = arr.getJSONObject(i)
+                    list.add(
+                        SocialMessage(
+                            id = row.getString("id"),
+                            senderId = row.getString("sender_id"),
+                            receiverId = row.getString("receiver_id"),
+                            content = row.optString("content"),
+                            createdAt = row.optString("created_at")
+                        )
+                    )
+                }
+                list
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 发送一条聊天消息。 */
+    fun sendMessage(
+        ctx: Context,
+        peerId: String,
+        content: String,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                write(
+                    ctx,
+                    "/rest/v1/chat_messages",
+                    "POST",
+                    JSONObject()
+                        .put("sender_id", uid)
+                        .put("receiver_id", peerId)
+                        .put("content", content)
+                        .toString(),
+                    prefer = "return=minimal"
+                )
+                Unit
             }
             main.post { callback(result) }
         }

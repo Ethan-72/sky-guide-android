@@ -9,7 +9,10 @@ import com.ethan72.skyguide.FriendItem
 import com.ethan72.skyguide.R
 
 /** 好友 Tab 的适配器：只展示 status='accepted' 的好友。 */
-class FriendAdapter : RecyclerView.Adapter<FriendAdapter.ViewHolder>() {
+class FriendAdapter(
+    /** 点击某个已接受好友时回调，用于进入聊天页。 */
+    private val onClick: (FriendItem) -> Unit
+) : RecyclerView.Adapter<FriendAdapter.ViewHolder>() {
 
     private val items = mutableListOf<FriendItem>()
 
@@ -47,6 +50,7 @@ class FriendAdapter : RecyclerView.Adapter<FriendAdapter.ViewHolder>() {
             } else {
                 itemView.context.getString(R.string.friend_sky_id, item.skyId)
             }
+            itemView.setOnClickListener { onClick(item) }
         }
     }
 }

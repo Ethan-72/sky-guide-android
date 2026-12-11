@@ -66,4 +66,19 @@
     <string name="toast_add_friend_wip">加好友功能开发中</string>
     <string name="friend_sky_id">光遇ID：%1$s</string>
     <string name="friend_sky_id_empty">尚未填写光遇ID</string>
+    <string name="friend_search_hint">输入对方的星空 ID</string>
+    <string name="friend_search_action">搜索</string>
+    <string name="friend_send_request">发送申请</string>
+    <string name="friend_self">这是你自己</string>
+    <string name="friend_requests_section">好友申请</string>
+    <string name="friend_accept">同意</string>
+    <string name="friend_request_sent">申请已发送</string>
+    <string name="friend_request_accepted">已添加为好友</string>
+    <string name="friend_search_empty">没有找到这个星空 ID</string>
+    <string name="chat_title">聊天</string>
+    <string name="chat_back">返回</string>
+    <string name="chat_send">发送</string>
+    <string name="chat_input_hint">说点什么…</string>
+    <string name="chat_empty">还没有消息，打个招呼吧</string>
+    <string name="chat_login_required">请先登录后再聊天</string>
 </resources>

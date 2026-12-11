@@ -1,5 +1,6 @@
 package com.ethan72.skyguide.fragments
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -7,19 +8,24 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.ethan72.skyguide.ChatActivity
 import com.ethan72.skyguide.R
 import com.ethan72.skyguide.SessionStore
 import com.ethan72.skyguide.SupabaseSocialApi
 
-/** 底部 Tab「消息」：按聊天对象聚合的最新会话列表。 */
+/** 底部 Tab「消息」：按聊天对象聚合的最新会话列表，点进去就是真实聊天页。 */
 class MessageFragment : Fragment(R.layout.fragment_message) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val emptyView = view.findViewById<TextView>(R.id.tvEmptyMessages)
         val recyclerView = view.findViewById<RecyclerView>(R.id.rvConversations)
 
-        val adapter = ConversationAdapter { _ ->
-            Toast.makeText(requireContext(), R.string.toast_chat_room, Toast.LENGTH_SHORT).show()
+        val adapter = ConversationAdapter { conversation ->
+            val intent = Intent(requireContext(), ChatActivity::class.java)
+            intent.putExtra(ChatActivity.EXTRA_PEER_ID, conversation.peerId)
+            intent.putExtra(ChatActivity.EXTRA_PEER_NAME, conversation.nickname.orEmpty())
+            intent.putExtra(ChatActivity.EXTRA_PEER_SKY, conversation.skyId.orEmpty())
+            startActivity(intent)
         }
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = adapter
@@ -29,7 +35,6 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
             emptyView.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
         }
 
-        // 游客态不发任何网络请求，只给居中提示
         if (!SessionStore.isLoggedIn(requireContext())) {
             showEmpty(getString(R.string.login_required_social))
             return
@@ -37,7 +42,7 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
 
         showEmpty("")
         SupabaseSocialApi.fetchConversations(requireContext()) { result ->
-            if (!isAdded || getView() == null) return@fetchConversations
+            if (!isAdded || view == null) return@fetchConversations
             val conversations = result.getOrNull()
             if (conversations == null) {
                 showEmpty(getString(R.string.load_failed_social))

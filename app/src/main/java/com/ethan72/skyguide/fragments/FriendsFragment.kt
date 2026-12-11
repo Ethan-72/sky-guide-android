@@ -1,47 +1,86 @@
 package com.ethan72.skyguide.fragments
 
+import android.content.Intent
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.ethan72.skyguide.ChatActivity
+import com.ethan72.skyguide.FriendItem
+import com.ethan72.skyguide.FriendRequest
 import com.ethan72.skyguide.R
 import com.ethan72.skyguide.SessionStore
 import com.ethan72.skyguide.SupabaseSocialApi
 
-/** 底部 Tab「好友」：展示 status='accepted' 的好友。 */
+/**
+ * 底部 Tab「好友」：
+ * 1) 右上角「添加好友」展开星空 ID 搜索，搜到后可发送申请；
+ * 2) 顶部展示别人发来的 pending 申请，可一键同意；
+ * 3) 下方是 accepted 好友列表，点进去就是聊天。
+ */
 class FriendsFragment : Fragment(R.layout.fragment_friends) {
 
+    private lateinit var rootView: View
+    private lateinit var adapter: FriendAdapter
+    private lateinit var emptyView: TextView
+    private lateinit var boxSearch: View
+    private lateinit var boxRequests: LinearLayout
+    private lateinit var tvRequestsTitle: TextView
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val emptyView = view.findViewById<TextView>(R.id.tvEmptyFriends)
-        val recyclerView = view.findViewById<RecyclerView>(R.id.rvFriends)
-        val addButton = view.findViewById<Button>(R.id.btnAddFriend)
+        super.onViewCreated(view, savedInstanceState)
+        rootView = view
+        emptyView = view.findViewById(R.id.tvEmptyFriends)
+        boxSearch = view.findViewById(R.id.boxSearch)
+        boxRequests = view.findViewById(R.id.boxRequests)
+        tvRequestsTitle = view.findViewById(R.id.tvRequestsTitle)
 
-        addButton.setOnClickListener {
-            Toast.makeText(requireContext(), R.string.toast_add_friend_wip, Toast.LENGTH_SHORT).show()
+        adapter = FriendAdapter { item ->
+            val intent = Intent(requireContext(), ChatActivity::class.java)
+            intent.putExtra(ChatActivity.EXTRA_PEER_ID, item.peerId)
+            intent.putExtra(ChatActivity.EXTRA_PEER_NAME, item.nickname.orEmpty())
+            intent.putExtra(ChatActivity.EXTRA_PEER_SKY, item.skyId.orEmpty())
+            startActivity(intent)
         }
-
-        val adapter = FriendAdapter()
+        val recyclerView = view.findViewById<RecyclerView>(R.id.rvFriends)
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = adapter
 
-        fun showEmpty(text: CharSequence) {
-            emptyView.text = text
-            emptyView.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        view.findViewById<Button>(R.id.btnAddFriend).setOnClickListener {
+            boxSearch.visibility = if (boxSearch.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
+        view.findViewById<Button>(R.id.btnSearchFriend).setOnClickListener { doSearch() }
+        view.findViewById<Button>(R.id.btnSendRequest).setOnClickListener { doSendRequest() }
 
-        // 游客态不发任何网络请求，只给居中提示
         if (!SessionStore.isLoggedIn(requireContext())) {
             showEmpty(getString(R.string.login_required_social))
+            boxSearch.visibility = View.GONE
             return
         }
 
         showEmpty("")
+        loadFriends()
+        loadRequests()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isAdded && SessionStore.isLoggedIn(requireContext())) {
+            loadFriends()
+            loadRequests()
+        }
+    }
+
+    private fun loadFriends() {
         SupabaseSocialApi.fetchAcceptedFriends(requireContext()) { result ->
-            if (!isAdded || getView() == null) return@fetchAcceptedFriends
+            if (!isAdded || view == null) return@fetchAcceptedFriends
             val friends = result.getOrNull()
             if (friends == null) {
                 showEmpty(getString(R.string.load_failed_social))
@@ -54,5 +93,108 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
                 showEmpty("")
             }
         }
+    }
+
+    private fun loadRequests() {
+        SupabaseSocialApi.fetchIncomingRequests(requireContext()) { result ->
+            if (!isAdded || view == null) return@fetchIncomingRequests
+            val requests = result.getOrNull().orEmpty()
+            renderRequests(requests)
+        }
+    }
+
+    private fun renderRequests(requests: List<FriendRequest>) {
+        boxRequests.removeAllViews()
+        tvRequestsTitle.visibility = if (requests.isEmpty()) View.GONE else View.VISIBLE
+
+        requests.forEach { request ->
+            val row = LayoutInflater.from(requireContext())
+                .inflate(R.layout.item_request, boxRequests, false)
+            val name = request.nickname?.takeIf { it.isNotBlank() }
+                ?: request.skyId?.takeIf { it.isNotBlank() }
+                ?: request.fromId.take(8)
+            row.findViewById<TextView>(R.id.tvAvatar).text = name.take(1).uppercase()
+            row.findViewById<TextView>(R.id.tvRequestName).text = name
+            row.findViewById<TextView>(R.id.tvRequestSkyId).text = if (request.skyId.isNullOrBlank()) {
+                getString(R.string.friend_sky_id_empty)
+            } else {
+                getString(R.string.friend_sky_id, request.skyId)
+            }
+            row.findViewById<Button>(R.id.btnAccept).setOnClickListener {
+                accept(request)
+            }
+            boxRequests.addView(row)
+        }
+    }
+
+    private fun accept(request: FriendRequest) {
+        SupabaseSocialApi.acceptRequest(requireContext(), request.id) { result ->
+            if (!isAdded) return@acceptRequest
+            if (result.isSuccess) {
+                Toast.makeText(requireContext(), R.string.friend_request_accepted, Toast.LENGTH_SHORT).show()
+                loadRequests()
+                loadFriends()
+            } else {
+                Toast.makeText(requireContext(), R.string.load_failed_social, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun doSearch() {
+        val keyword = rootView.findViewById<EditText>(R.id.etSkyId).text.toString().trim()
+        if (keyword.isBlank()) {
+            Toast.makeText(requireContext(), R.string.friend_search_hint, Toast.LENGTH_SHORT).show()
+            return
+        }
+        SupabaseSocialApi.searchBySkyId(requireContext(), keyword) { result ->
+            if (!isAdded || view == null) return@searchBySkyId
+            val card = rootView.findViewById<View>(R.id.cardSearchResult)
+            val hit = result.getOrNull()
+            if (hit == null) {
+                card.visibility = View.GONE
+                val text = if (result.isFailure) R.string.load_failed_social else R.string.friend_search_empty
+                Toast.makeText(requireContext(), text, Toast.LENGTH_SHORT).show()
+                return@searchBySkyId
+            }
+            card.visibility = View.VISIBLE
+            rootView.findViewById<View>(R.id.btnSendRequest).isEnabled = true
+            val name = hit.nickname?.takeIf { it.isNotBlank() }
+                ?: hit.skyId?.takeIf { it.isNotBlank() }
+                ?: hit.id.take(8)
+            rootView.findViewById<TextView>(R.id.tvResultAvatar).text = name.take(1).uppercase()
+            rootView.findViewById<TextView>(R.id.tvResultName).text = name
+            rootView.findViewById<TextView>(R.id.tvResultSkyId).text = if (hit.skyId.isNullOrBlank()) {
+                getString(R.string.friend_sky_id_empty)
+            } else {
+                getString(R.string.friend_sky_id, hit.skyId)
+            }
+            val isSelf = hit.id == SessionStore.userId(requireContext())
+            val sendButton = rootView.findViewById<Button>(R.id.btnSendRequest)
+            sendButton.isEnabled = !isSelf
+            sendButton.text = if (isSelf) getString(R.string.friend_self) else getString(R.string.friend_send_request)
+            pendingTargetId = hit.id
+        }
+    }
+
+    private var pendingTargetId: String? = null
+
+    private fun doSendRequest() {
+        val target = pendingTargetId ?: return
+        SupabaseSocialApi.sendFriendRequest(requireContext(), target) { result ->
+            if (!isAdded) return@sendFriendRequest
+            if (result.isSuccess) {
+                Toast.makeText(requireContext(), R.string.friend_request_sent, Toast.LENGTH_SHORT).show()
+                rootView.findViewById<View>(R.id.cardSearchResult).visibility = View.GONE
+                rootView.findViewById<View>(R.id.etSkyId).let { (it as EditText).setText("") }
+                pendingTargetId = null
+            } else {
+                Toast.makeText(requireContext(), R.string.load_failed_social, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showEmpty(text: CharSequence) {
+        emptyView.text = text
+        emptyView.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
     }
 }
