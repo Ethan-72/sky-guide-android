@@ -71,6 +71,7 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
     }
 
     override fun onResume() {
+        selfProfileCache = null
         super.onResume()
         if (isAdded && SessionStore.isLoggedIn(requireContext())) {
             loadFriends()
@@ -141,6 +142,7 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
     }
 
     private fun doSearch() {
+        if (blockedByProfile()) return
         val keyword = rootView.findViewById<EditText>(R.id.etSkyId).text.toString().trim()
         if (keyword.isBlank()) {
             Toast.makeText(requireContext(), R.string.friend_search_hint, Toast.LENGTH_SHORT).show()
@@ -196,5 +198,30 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
     private fun showEmpty(text: CharSequence) {
         emptyView.text = text
         emptyView.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private var selfProfileCache: Boolean? = null
+
+    /**
+     * 未完善昵称 + 光遇 ID 的用户不允许加好友。
+     * 返回 true 表示本次操作被拦截；缓存未知时先异步检查并拦截本次操作。
+     */
+    private fun blockedByProfile(): Boolean {
+        val cached = selfProfileCache
+        if (cached != null) {
+            if (!cached) {
+                Toast.makeText(requireContext(), R.string.profile_required_for_friend, Toast.LENGTH_SHORT).show()
+            }
+            return !cached
+        }
+        SupabaseSocialApi.fetchMyProfile(requireContext()) { result ->
+            if (!isAdded) return@fetchMyProfile
+            val ready = SupabaseSocialApi.isProfileComplete(result.getOrNull())
+            selfProfileCache = ready
+            if (!ready) {
+                Toast.makeText(requireContext(), R.string.profile_required_for_friend, Toast.LENGTH_SHORT).show()
+            }
+        }
+        return true
     }
 }

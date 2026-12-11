@@ -129,23 +129,18 @@
                 android:textStyle="bold"
                 app:backgroundTint="@null"
                 app:rippleColor="@color/ripple_white" />
+            <TextView
+                android:id="@+id/tvGoRegister"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="16dp"
+                android:padding="8dp"
+                android:text="@string/login_no_account"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
 
             <!-- 注册按钮 -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRegister"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_btn_ghost"
-                android:backgroundTint="@null"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:stateListAnimator="@null"
-                android:text="@string/login_action_register"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                app:backgroundTint="@null"
-                app:rippleColor="@color/ripple_white" />
 
         </LinearLayout>
 

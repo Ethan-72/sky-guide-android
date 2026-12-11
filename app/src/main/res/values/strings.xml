@@ -81,4 +81,34 @@
     <string name="chat_input_hint">说点什么…</string>
     <string name="chat_empty">还没有消息，打个招呼吧</string>
     <string name="chat_login_required">请先登录后再聊天</string>
+
+    <string name="login_no_account">还没有账号？点击注册</string>
+    <string name="register_title">注册新账号</string>
+    <string name="register_subtitle">填好资料，星空里才找得到你</string>
+    <string name="register_hint_email">邮箱</string>
+    <string name="register_hint_password">密码（至少 6 位）</string>
+    <string name="register_hint_confirm">确认密码</string>
+    <string name="register_hint_nickname">昵称</string>
+    <string name="register_hint_sky_id">光遇 ID（好友通过它找到你）</string>
+    <string name="register_action">注册</string>
+    <string name="register_back_login">已有账号？返回登录</string>
+    <string name="error_confirm_empty">请再次输入密码</string>
+    <string name="error_password_mismatch">两次输入的密码不一致</string>
+    <string name="error_nickname_empty">昵称不能为空</string>
+    <string name="error_sky_id_empty">光遇 ID 不能为空</string>
+    <string name="error_sky_id_invalid">光遇 ID 只能包含字母、数字、下划线，长度 2-20 位</string>
+    <string name="error_sky_id_taken">该光遇ID已被使用</string>
+    <string name="toast_register_ok">注册成功，欢迎来到星空</string>
+    <string name="profile_complete">完善资料</string>
+    <string name="profile_complete_forced">为了让好友能找到你，请先完善昵称与光遇 ID</string>
+    <string name="profile_info">光遇 ID：%1$s · 昵称：%2$s</string>
+    <string name="profile_info_missing">光遇 ID 未设置</string>
+    <string name="profile_edit_title">完善资料</string>
+    <string name="profile_save">保存</string>
+    <string name="profile_saved">资料已保存</string>
+    <string name="profile_required_for_friend">请先在「我」页面完善昵称与光遇 ID</string>
+    <string name="dark_mode_title">深色模式</string>
+    <string name="dark_mode_follow_system">跟随系统</string>
+    <string name="dark_mode_on">深色模式</string>
+    <string name="dark_mode_off">浅色模式</string>
 </resources>

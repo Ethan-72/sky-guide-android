@@ -97,8 +97,24 @@ object SupabaseAuth {
         }
     }
 
-    fun signUp(email: String, password: String, callback: (AuthResult) -> Unit) = run(callback) {
-        val body = JSONObject().put("email", email).put("password", password).toString()
+    fun signUp(
+        email: String,
+        password: String,
+        nickname: String = "",
+        skyId: String = "",
+        callback: (AuthResult) -> Unit
+    ) = run(callback) {
+        // 昵称与光遇 ID 同时写入 user_metadata：邮箱确认开启时也能在首次登录后自动落库到 profiles
+        val meta = JSONObject()
+            .apply {
+                if (nickname.isNotBlank()) put("nickname", nickname.trim())
+                if (skyId.isNotBlank()) put("sky_id", skyId.trim())
+            }
+        val body = JSONObject()
+            .put("email", email)
+            .put("password", password)
+            .apply { if (meta.length() > 0) put("data", meta) }
+            .toString()
         val req = okhttp3.Request.Builder()
             .url(baseUrl() + "/auth/v1/signup")
             .post(body.toRequestBody(JSON))

@@ -443,11 +443,217 @@ object SupabaseSocialApi {
                         .put("receiver_id", peerId)
                         .put("content", content)
                         .toString(),
-                    prefer = "return=minimal"
+                    "return=minimal"
                 )
                 Unit
             }
             main.post { callback(result) }
         }
     }
+
+    // ==================== 个人资料：读取 / 写入 / 光遇 ID 唯一性 ====================
+
+    /** 光遇 ID 与库里已有用户冲突（数据库唯一约束触发）。 */
+    class SkyIdTakenException : IllegalStateException("该光遇ID已被使用")
+
+    private val skyIdRegex = Regex("^[A-Za-z0-9_]{2,20}$")
+
+    fun isValidSkyId(value: String): Boolean = skyIdRegex.matches(value.trim())
+
+    /** 由 user_id 派生的兜底 ID，仅在库里强制 sky_id 非空且用户尚未填写时使用。 */
+    private fun defaultSkyId(uid: String): String =
+        "SKY" + uid.replace("-", "").take(8).uppercase()
+
+    /** 读取 auth 用户元数据（注册时随 signUp 写入的 nickname / sky_id）。 */
+    private fun authMetadata(ctx: Context): JSONObject? {
+        val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val request = Request.Builder()
+                .url(baseUrl() + "/auth/v1/user")
+                .get()
+                .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
+                JSONObject(response.body?.string().orEmpty()).optJSONObject("user_metadata")
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 判断光遇 ID 是否已被占用（匿名可调用，用于注册前置拦截）。
+     * RLS 拦截或网络失败时按「未占用」放行，最终由数据库唯一约束兜底。
+     */
+    fun isSkyIdTaken(skyId: String, callback: (Boolean) -> Unit) {
+        val keyword = skyId.trim()
+        if (keyword.isBlank()) {
+            callback(false)
+            return
+        }
+        executor.execute {
+            var taken = false
+            runCatching {
+                val request = Request.Builder()
+                    .url(baseUrl() + "/rest/v1/profiles?select=id&sky_id=eq.${enc(keyword)}&limit=1")
+                    .get()
+                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + BuildConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Accept", "application/json")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.isSuccessful) taken = JSONArray(body).length() > 0
+                }
+            }
+            main.post { callback(taken) }
+        }
+    }
+
+    private fun isUniqueViolation(text: String): Boolean {
+        val low = text.lowercase()
+        return low.contains("duplicate key") ||
+            low.contains("23505") ||
+            (low.contains("sky_id") && low.contains("unique")) ||
+            low.contains("409")
+    }
+
+    /** 写入/更新当前用户资料；光遇 ID 冲突时抛 SkyIdTakenException。 */
+    fun upsertMyProfile(
+        ctx: Context,
+        nickname: String,
+        skyId: String,
+        callback: (Result<ProfileHit>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                saveProfileRow(ctx, uid, nickname.trim(), skyId.trim())
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    private fun saveProfileRow(
+        ctx: Context,
+        uid: String,
+        nickname: String,
+        skyId: String
+    ): ProfileHit {
+        if (nickname.isBlank()) throw IllegalArgumentException("昵称不能为空")
+        if (!isValidSkyId(skyId)) throw IllegalArgumentException("光遇ID格式不正确")
+        val existing = JSONArray(
+            get(ctx, "/rest/v1/profiles?select=id&id=eq.${enc(uid)}&limit=1")
+        )
+        try {
+            if (existing.length() > 0) {
+                write(
+                    ctx,
+                    "/rest/v1/profiles?id=eq.${enc(uid)}",
+                    "PATCH",
+                    JSONObject().put("nickname", nickname).put("sky_id", skyId).toString(),
+                    "return=minimal"
+                )
+            } else {
+                write(
+                    ctx,
+                    "/rest/v1/profiles",
+                    "POST",
+                    JSONObject()
+                        .put("id", uid)
+                        .put("nickname", nickname)
+                        .put("sky_id", skyId)
+                        .toString(),
+                    "return=minimal"
+                )
+            }
+        } catch (e: IllegalStateException) {
+            if (isUniqueViolation(e.message.orEmpty())) throw SkyIdTakenException()
+            throw e
+        }
+        return ProfileHit(uid, nickname, skyId, null)
+    }
+
+    /** 读取当前用户资料；没有资料行返回 null。 */
+    fun fetchMyProfile(ctx: Context, callback: (Result<ProfileHit?>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val arr = JSONArray(
+                    get(
+                        ctx,
+                        "/rest/v1/profiles?select=id,nickname,sky_id,avatar_url&id=eq.${enc(uid)}&limit=1"
+                    )
+                )
+                if (arr.length() == 0) null else arr.getJSONObject(0).toHit()
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 昵称与光遇 ID 都齐备，才允许加好友 / 被搜索到。 */
+    fun isProfileComplete(hit: ProfileHit?): Boolean =
+        hit != null && !hit.nickname.isNullOrBlank() && !hit.skyId.isNullOrBlank()
+
+    /**
+     * 保证当前登录用户在 profiles 表里有资料行。
+     * 昵称 / 光遇 ID 优先取注册时写入的 user_metadata；缺失时昵称回退邮箱前缀，光遇 ID 留空由用户手动完善。
+     * 幂等：已存在则只在缺字段时补写。
+     */
+    fun ensureProfile(ctx: Context, callback: ((Result<ProfileHit>) -> Unit)? = null) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val meta = authMetadata(ctx)
+                val metaNick = meta?.optString("nickname").orEmpty().trim()
+                val metaSky = meta?.optString("sky_id").orEmpty().trim()
+                val arr = JSONArray(
+                    get(
+                        ctx,
+                        "/rest/v1/profiles?select=id,nickname,sky_id,avatar_url&id=eq.${enc(uid)}&limit=1"
+                    )
+                )
+                if (arr.length() > 0) {
+                    val hit = arr.getJSONObject(0).toHit()
+                    val nick = hit.nickname?.takeIf { it.isNotBlank() } ?: metaNick
+                    val sky = hit.skyId?.takeIf { it.isNotBlank() } ?: metaSky
+                    if (isProfileComplete(ProfileHit(uid, nick, sky, hit.avatarUrl))) {
+                        // 缺字段但 metadata 里有，补写一次
+                        if (nick != hit.nickname || sky != hit.skyId) {
+                            runCatching { saveProfileRow(ctx, uid, nick.orEmpty(), sky.orEmpty()) }
+                        }
+                        hit.copy(nickname = nick, skyId = sky)
+                    } else {
+                        if (sky.isNullOrBlank()) {
+                            // 老账号缺少年光遇ID：不猜值，交给用户在「我」页面完善
+                            hit.copy(nickname = nick)
+                        } else {
+                            runCatching { saveProfileRow(ctx, uid, nick.orEmpty(), sky) }
+                            hit.copy(nickname = nick, skyId = sky)
+                        }
+                    }
+                } else {
+                    val nick = metaNick.ifBlank {
+                        SessionStore.email(ctx).orEmpty().substringBefore("@").ifBlank { "星空旅人" }
+                    }
+                    val sky = metaSky
+                    val created = runCatching {
+                        val payload = JSONObject().put("id", uid).put("nickname", nick)
+                        if (sky.isNotBlank()) payload.put("sky_id", sky)
+                        write(ctx, "/rest/v1/profiles", "POST", payload.toString(), "return=minimal")
+                        ProfileHit(uid, nick, sky.ifBlank { null }, null)
+                    }.getOrElse {
+                        // 表要求 sky_id 非空时用派生值兜底，保证资料行能建立
+                        val fallback = defaultSkyId(uid)
+                        runCatching { saveProfileRow(ctx, uid, nick, fallback) }
+                        ProfileHit(uid, nick, fallback, null)
+                    }
+                    created
+                }
+            }
+            if (callback != null) main.post { callback(result) }
+        }
+    }
 }
+

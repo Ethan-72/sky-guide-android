@@ -56,6 +56,11 @@ class MainActivity : AppCompatActivity() {
             true
         }
         if (savedInstanceState == null) nav.selectedItemId = R.id.tab_home
+
+        // 首次登录进入首页时补齐 profiles 资料，否则好友搜索找不到自己，别人也搜不到你
+        if (SessionStore.isLoggedIn(this)) {
+            SupabaseSocialApi.ensureProfile(this)
+        }
     }
 
     private fun showTab(tag: String) {

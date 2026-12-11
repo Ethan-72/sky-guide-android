@@ -13,7 +13,8 @@ import com.google.android.material.textfield.TextInputLayout
 /**
  * 登录页。
  * A2：本地校验（邮箱格式 + 密码 >= 6 位）。
- * A3：接入 Supabase Auth，注册 / 登录走 /auth/v1，成功后只保存 token 与邮箱，不保存密码。
+ * A3：接入 Supabase Auth，登录走 /auth/v1，成功后只保存 token 与邮箱，不保存密码。
+ * 注册已拆分到 RegisterActivity，本页只保留登录入口。
  */
 class LoginActivity : AppCompatActivity() {
 
@@ -22,7 +23,6 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var etEmail: TextInputEditText
     private lateinit var etPassword: TextInputEditText
     private lateinit var btnLogin: MaterialButton
-    private lateinit var btnRegister: MaterialButton
     private lateinit var btnSkipLogin: MaterialButton
 
     private val emailRegex =
@@ -39,7 +39,6 @@ class LoginActivity : AppCompatActivity() {
         etEmail = findViewById(R.id.etEmail)
         etPassword = findViewById(R.id.etPassword)
         btnLogin = findViewById(R.id.btnLogin)
-        btnRegister = findViewById(R.id.btnRegister)
         btnSkipLogin = findViewById(R.id.btnSkipLogin)
 
         etEmail.doAfterTextChanged { tilEmail.error = null }
@@ -74,37 +73,8 @@ class LoginActivity : AppCompatActivity() {
             }
         }
 
-        btnRegister.setOnClickListener {
-            if (busy) return@setOnClickListener
-            if (!validate()) return@setOnClickListener
-            if (!SupabaseAuth.isConfigured) {
-                toast(getString(R.string.toast_not_configured))
-                return@setOnClickListener
-            }
-            setBusy(true)
-            SupabaseAuth.signUp(text(etEmail), text(etPassword)) { result ->
-                setBusy(false)
-                when (result) {
-                    is AuthResult.Success -> {
-                        if (result.needConfirm) {
-                            toast(getString(R.string.toast_signup_confirm))
-                        } else {
-                            SessionStore.save(
-                                this,
-                                result.email,
-                                result.accessToken,
-                                result.refreshToken,
-                                result.userId
-                            )
-                            toast(getString(R.string.toast_signup_ok))
-                            goMain()
-                        }
-                    }
-                    is AuthResult.Failure -> {
-                        tilEmail.error = result.message
-                    }
-                }
-            }
+        findViewById<android.view.View>(R.id.tvGoRegister).setOnClickListener {
+            startActivity(Intent(this, RegisterActivity::class.java))
         }
 
         btnSkipLogin.setOnClickListener {
@@ -143,7 +113,6 @@ class LoginActivity : AppCompatActivity() {
     private fun setBusy(value: Boolean) {
         busy = value
         btnLogin.isEnabled = !value
-        btnRegister.isEnabled = !value
         btnSkipLogin.isEnabled = !value
         btnLogin.text = if (value) getString(R.string.btn_loading) else getString(R.string.login_action_login)
     }

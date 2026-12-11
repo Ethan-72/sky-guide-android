@@ -24,19 +24,38 @@
         android:text="@string/account_not_logged_in"
         android:textColor="@color/text_primary"
         android:textSize="16sp" />
+    <TextView
+        android:id="@+id/tvProfileInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:textColor="@color/text_secondary"
+        android:textSize="14sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnCompleteProfile"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="@string/profile_complete"
+        android:textColor="@color/text_primary" />
+
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnDarkMode"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
+        android:layout_marginTop="12dp"
         android:text="@string/profile_dark_mode"
         android:textColor="@color/text_primary" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnLanguage"
         style="@style/Widget.Material3.Button.OutlinedButton"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
@@ -46,6 +65,7 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnAdmin"
         style="@style/Widget.Material3.Button.OutlinedButton"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
