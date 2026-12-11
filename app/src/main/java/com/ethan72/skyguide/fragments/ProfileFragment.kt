@@ -210,7 +210,10 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     }
 
     companion object {
-        /** 管理员邮箱（写死白名单，非该账号不渲染管理员入口）。 */
-        private const val ADMIN_EMAIL = "ethan72.admin@skyguide.app"
+        /**
+         * 管理员邮箱白名单：只有该账号登录后才会渲染「管理员入口」。
+         * 仅比对登录成功后的 email，不在端上做任何密码校验（密码一律交给 Supabase Auth）。
+         */
+        private const val ADMIN_EMAIL = "root@sky.com"
     }
 }
