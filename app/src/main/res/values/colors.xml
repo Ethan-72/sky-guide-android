@@ -31,4 +31,10 @@
 
     <!-- 点击涟漪 -->
     <color name="ripple_white">#33FFFFFF</color>
+
+    <!-- 聊天气泡：我发淡紫靠右，对方深灰靠左 -->
+    <color name="bubble_me_bg">#FFC9BFFF</color>
+    <color name="bubble_me_text">#FF1B1533</color>
+    <color name="bubble_other_bg">#FF35353D</color>
+    <color name="bubble_other_text">#FFF2F2F5</color>
 </resources>

@@ -10,10 +10,30 @@
     android:paddingEnd="24dp"
     android:paddingBottom="24dp">
 
-    <View
+    <FrameLayout
+        android:id="@+id/avatarContainer"
         android:layout_width="96dp"
         android:layout_height="96dp"
-        android:background="@drawable/bg_avatar_circle" />
+        android:background="@drawable/bg_avatar_circle"
+        android:clickable="true"
+        android:focusable="true">
+
+        <ImageView
+            android:id="@+id/ivAvatar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/profile_avatar"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/tvAvatarLetter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:textColor="@color/text_primary"
+            android:textSize="32sp"
+            android:textStyle="bold" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/tvEmail"

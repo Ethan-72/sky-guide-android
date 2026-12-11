@@ -164,8 +164,15 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
                                 error is SupabaseSocialApi.SkyIdTakenException -> {
                                     etSkyId.error = getString(R.string.error_sky_id_taken)
                                 }
+                                error is SupabaseSocialApi.TablePermissionException -> {
+                                    Toast.makeText(ctx, getString(R.string.profile_save_no_permission), Toast.LENGTH_LONG).show()
+                                }
                                 error != null -> {
-                                    Toast.makeText(ctx, R.string.load_failed_social, Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        ctx,
+                                        getString(R.string.profile_save_failed_detail, error.message.orEmpty()),
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
                                 else -> {
                                     selfProfile = saved.getOrNull()

@@ -4,12 +4,14 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -98,7 +100,7 @@ object SupabaseSocialApi {
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code}: ${body.take(200)}")
+                throw httpError(response.code, body)
             }
             return body
         }
@@ -252,6 +254,16 @@ object SupabaseSocialApi {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
+    /** 把 PostgREST 的 42501 / permission denied 识别为表权限问题，避免统一报“加载失败”。 */
+    private fun httpError(code: Int, body: String): IllegalStateException {
+        val detail = body.take(200)
+        val denied = code == 401 || code == 403 ||
+            detail.contains("42501") ||
+            detail.contains("permission denied", ignoreCase = true)
+        return if (denied) TablePermissionException(detail)
+        else IllegalStateException("HTTP $code: $detail")
+    }
+
     private fun JSONObject.toHit(): ProfileHit = ProfileHit(
         id = getString("id"),
         nickname = optString("nickname").takeIf { it.isNotBlank() },
@@ -275,7 +287,7 @@ object SupabaseSocialApi {
         client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code}: ${text.take(200)}")
+                throw httpError(response.code, text)
             }
             return text
         }
@@ -456,7 +468,11 @@ object SupabaseSocialApi {
     /** 光遇 ID 与库里已有用户冲突（数据库唯一约束触发）。 */
     class SkyIdTakenException : IllegalStateException("该光遇ID已被使用")
 
-    private val skyIdRegex = Regex("^[A-Za-z0-9_]{2,20}$")
+    /** 数据库表级权限缺失（PostgREST 42501 permission denied），属于后台配置问题，不是用户输入问题。 */
+    class TablePermissionException(detail: String) :
+        IllegalStateException("数据库表权限未开启：$detail")
+
+    private val skyIdRegex = Regex("^[A-Za-z0-9_]{2,32}$")
 
     fun isValidSkyId(value: String): Boolean = skyIdRegex.matches(value.trim())
 
@@ -548,13 +564,17 @@ object SupabaseSocialApi {
         )
         try {
             if (existing.length() > 0) {
-                write(
+                val updated = write(
                     ctx,
                     "/rest/v1/profiles?id=eq.${enc(uid)}",
                     "PATCH",
                     JSONObject().put("nickname", nickname).put("sky_id", skyId).toString(),
-                    "return=minimal"
+                    "return=representation"
                 )
+                // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
+                if (JSONArray(updated).length() == 0) {
+                    throw IllegalStateException("资料未写入：数据库行级策略拒绝了本次更新")
+                }
             } else {
                 write(
                     ctx,
@@ -587,6 +607,59 @@ object SupabaseSocialApi {
                     )
                 )
                 if (arr.length() == 0) null else arr.getJSONObject(0).toHit()
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /**
+     * 上传头像到 Supabase Storage 的 avatars 公开桶，并把公开 URL 写回 profiles.avatar_url。
+     *
+     * 对象路径固定为 <uid>/avatar_<时间戳>.<ext>：每次都换新文件名，避免公开 URL 命中 CDN 旧图。
+     * 上传走 storage 接口而不是 PostgREST，必须带用户 access token，Storage 的 RLS 才认得住身份。
+     */
+    fun uploadAvatar(
+        ctx: Context,
+        bytes: ByteArray,
+        ext: String,
+        callback: (Result<String>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("登录已过期")
+
+                val cleanExt = ext.lowercase(Locale.US).removePrefix(".").ifBlank { "jpg" }
+                val mime = when (cleanExt) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> "image/jpeg"
+                }
+                val objectPath = "$uid/avatar_${System.currentTimeMillis()}.$cleanExt"
+
+                val builder = Request.Builder()
+                    .url("${baseUrl()}/storage/v1/object/avatars/$objectPath")
+                    .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
+                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Cache-Control", "no-cache")
+                client.newCall(builder.build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        val text = response.body?.string().orEmpty()
+                        throw IllegalStateException("上传失败 HTTP ${response.code}: ${text.take(200)}")
+                    }
+                }
+
+                val publicUrl = "${baseUrl()}/storage/v1/object/public/avatars/$objectPath"
+                write(
+                    ctx,
+                    "/rest/v1/profiles?id=eq.${enc(uid)}",
+                    "PATCH",
+                    JSONObject().put("avatar_url", publicUrl).toString(),
+                    prefer = "return=minimal"
+                )
+                publicUrl
             }
             main.post { callback(result) }
         }

@@ -111,4 +111,14 @@
     <string name="dark_mode_follow_system">跟随系统</string>
     <string name="dark_mode_on">深色模式</string>
     <string name="dark_mode_off">浅色模式</string>
+
+    <!-- 头像上传 -->
+    <string name="profile_avatar">个人头像，点击更换</string>
+    <string name="avatar_uploading">正在上传头像…</string>
+    <string name="avatar_upload_success">头像已更新</string>
+    <string name="avatar_upload_failed">头像上传失败，请稍后重试</string>
+    <string name="avatar_pick_failed">无法读取所选图片</string>
+
+    <string name="profile_save_no_permission">保存失败：数据库表权限未开启（缺少 GRANT），请联系管理员</string>
+    <string name="profile_save_failed_detail">保存失败：%1$s</string>
 </resources>

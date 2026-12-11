@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="start"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:paddingTop="6dp"
     android:paddingBottom="6dp">
 
@@ -17,6 +17,17 @@
         android:paddingTop="10dp"
         android:paddingEnd="14dp"
         android:paddingBottom="10dp"
-        android:textColor="@color/text_primary"
+        android:textColor="@color/bubble_other_text"
         android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/tvTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:alpha="0.65"
+        android:textColor="@color/text_primary"
+        android:textSize="10sp" />
 </LinearLayout>
