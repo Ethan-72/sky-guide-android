@@ -5,14 +5,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.ethan72.skyguide.fragments.FriendsFragment
 import com.ethan72.skyguide.fragments.HomeFragment
-import com.ethan72.skyguide.fragments.PlaceholderFragment
+import com.ethan72.skyguide.fragments.MessageFragment
 import com.ethan72.skyguide.fragments.ProfileFragment
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
 /**
  * 主界面：BottomNavigationView + 四个 Fragment。
- * 首页是 WebView，直接加载线上 H5；其余 Tab 为占位。
+ * 首页是 WebView；消息、好友为原生 RecyclerView Tab；我 tab 为占位。
  */
 class MainActivity : AppCompatActivity() {
 
@@ -29,8 +30,8 @@ class MainActivity : AppCompatActivity() {
 
         if (savedInstanceState == null) {
             val home = HomeFragment()
-            val messages = PlaceholderFragment.newInstance(R.string.placeholder_chat)
-            val friends = PlaceholderFragment.newInstance(R.string.placeholder_contacts)
+            val messages = MessageFragment()
+            val friends = FriendsFragment()
             val profile = ProfileFragment()
 
             supportFragmentManager.beginTransaction().apply {

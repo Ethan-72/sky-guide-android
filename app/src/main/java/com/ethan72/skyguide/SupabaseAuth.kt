@@ -10,7 +10,13 @@ import java.util.concurrent.TimeUnit
 
 /** A3：Supabase Auth 的最小封装。只做注册 / 登录 / 登出，不碰业务表。 */
 sealed class AuthResult {
-    data class Success(val email: String, val accessToken: String, val refreshToken: String, val needConfirm: Boolean) : AuthResult()
+    data class Success(
+        val email: String,
+        val userId: String,
+        val accessToken: String,
+        val refreshToken: String,
+        val needConfirm: Boolean
+    ) : AuthResult()
     data class Failure(val message: String) : AuthResult()
 }
 
@@ -80,8 +86,10 @@ object SupabaseAuth {
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) return@run AuthResult.Failure(errorText(resp.code, text))
             val json = JSONObject(text)
+            val user = json.optJSONObject("user")
             AuthResult.Success(
-                email = json.optJSONObject("user")?.optString("email").orEmpty().ifBlank { email },
+                email = user?.optString("email").orEmpty().ifBlank { email },
+                userId = user?.optString("id").orEmpty(),
                 accessToken = json.optString("access_token"),
                 refreshToken = json.optString("refresh_token"),
                 needConfirm = false
@@ -101,13 +109,27 @@ object SupabaseAuth {
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) return@run AuthResult.Failure(errorText(resp.code, text))
             val json = JSONObject(text)
-            val userEmail = json.optJSONObject("user")?.optString("email").orEmpty().ifBlank { email }
+            val user = json.optJSONObject("user")
+            val userEmail = user?.optString("email").orEmpty().ifBlank { email }
+            val userId = user?.optString("id").orEmpty()
             val token = json.optString("access_token")
             if (token.isBlank()) {
                 // 项目开启了邮箱确认，注册成功但还没给 session
-                AuthResult.Success(userEmail, "", "", needConfirm = true)
+                AuthResult.Success(
+                    email = userEmail,
+                    userId = userId,
+                    accessToken = "",
+                    refreshToken = "",
+                    needConfirm = true
+                )
             } else {
-                AuthResult.Success(userEmail, token, json.optString("refresh_token"), needConfirm = false)
+                AuthResult.Success(
+                    email = userEmail,
+                    userId = userId,
+                    accessToken = token,
+                    refreshToken = json.optString("refresh_token"),
+                    needConfirm = false
+                )
             }
         }
     }

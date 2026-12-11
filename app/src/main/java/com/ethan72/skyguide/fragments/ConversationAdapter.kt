@@ -1,0 +1,59 @@
+package com.ethan72.skyguide.fragments
+
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.ethan72.skyguide.ChatConversation
+import com.ethan72.skyguide.R
+
+/** 消息 Tab 的会话列表适配器：一行 = 一个聊天对象。 */
+class ConversationAdapter(
+    private val onClick: (ChatConversation) -> Unit
+) : RecyclerView.Adapter<ConversationAdapter.ViewHolder>() {
+
+    private val items = mutableListOf<ChatConversation>()
+
+    fun submit(list: List<ChatConversation>) {
+        items.clear()
+        items.addAll(list)
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_conversation, parent, false)
+        return ViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.bind(items[position])
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val tvAvatar: TextView = itemView.findViewById(R.id.tvAvatar)
+        private val tvPeerName: TextView = itemView.findViewById(R.id.tvPeerName)
+        private val tvTime: TextView = itemView.findViewById(R.id.tvTime)
+        private val tvLastMessage: TextView = itemView.findViewById(R.id.tvLastMessage)
+
+        fun bind(item: ChatConversation) {
+            val name = item.nickname?.takeIf { it.isNotBlank() }
+                ?: item.skyId?.takeIf { it.isNotBlank() }
+                ?: item.peerId.take(8)
+            tvPeerName.text = name
+            tvAvatar.text = name.take(1).uppercase().ifBlank { "?" }
+            tvLastMessage.text = item.lastMessage.ifBlank { "…" }
+            tvTime.text = formatTime(item.lastAt)
+            itemView.setOnClickListener { onClick(item) }
+        }
+    }
+
+    private fun formatTime(raw: String): String = when {
+        raw.length >= 16 -> raw.substring(0, 16).replace('T', ' ')
+        raw.length >= 10 -> raw.substring(0, 10)
+        else -> raw
+    }
+}

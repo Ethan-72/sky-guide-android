@@ -57,7 +57,13 @@ class LoginActivity : AppCompatActivity() {
                 setBusy(false)
                 when (result) {
                     is AuthResult.Success -> {
-                        SessionStore.save(this, result.email, result.accessToken, result.refreshToken)
+                        SessionStore.save(
+                            this,
+                            result.email,
+                            result.accessToken,
+                            result.refreshToken,
+                            result.userId
+                        )
                         toast(getString(R.string.toast_login_ok))
                         goMain()
                     }
@@ -83,7 +89,13 @@ class LoginActivity : AppCompatActivity() {
                         if (result.needConfirm) {
                             toast(getString(R.string.toast_signup_confirm))
                         } else {
-                            SessionStore.save(this, result.email, result.accessToken, result.refreshToken)
+                            SessionStore.save(
+                                this,
+                                result.email,
+                                result.accessToken,
+                                result.refreshToken,
+                                result.userId
+                            )
                             toast(getString(R.string.toast_signup_ok))
                             goMain()
                         }
