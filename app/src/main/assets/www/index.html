@@ -46,7 +46,35 @@
 		<!--app-context-->
 		<script type="module" crossorigin src="./assets/index-B7vN_Acv.js"></script>
 		<link rel="stylesheet" crossorigin href="./assets/index-BDjXiHvo.css">
-	</head>
+	<style id="sky-theme-style">
+  html[data-theme="dark"]{color-scheme:dark;}
+  html[data-theme="dark"] body{background-color:#0f1115 !important;color:#e8e8e8 !important;}
+  html[data-theme="dark"] .card,html[data-theme="dark"] .item,html[data-theme="dark"] .list,html[data-theme="dark"] .panel{background-color:#191c22 !important;color:#e8e8e8 !important;}
+  html[data-theme="dark"] a{color:#8ab4ff !important;}
+  html[data-theme="dark"] [style*="background-image"]{filter:brightness(0.78) contrast(1.05);}
+  html[data-theme="dark"] img{filter:none !important;}
+</style>
+<script>
+(function(){
+  function apply(dark){
+    var root=document.documentElement;
+    if(!root) return;
+    root.setAttribute('data-theme', dark?'dark':'light');
+    root.classList.toggle('dark', !!dark);
+    root.classList.toggle('light', !dark);
+    root.style.colorScheme = dark?'dark':'light';
+    window.__skyDark = !!dark;
+  }
+  window.SkyTheme = {
+    set: apply,
+    isDark: function(){ return !!window.__skyDark; }
+  };
+  window.addEventListener('sky-theme-change', function(e){
+    if(e && e.detail) apply(!!e.detail.dark);
+  });
+})();
+</script>
+</head>
 	<body>
 		<div id="app"><!--app-html--></div>
 	</body>

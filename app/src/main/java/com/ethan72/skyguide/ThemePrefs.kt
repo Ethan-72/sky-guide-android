@@ -26,6 +26,19 @@ object ThemePrefs {
         AppCompatDelegate.setDefaultNightMode(mode(ctx))
     }
 
+    /** 当前实际是否深色：显式模式下看 AppCompatDelegate，跟随系统时读系统配置。 */
+    fun isDarkNow(ctx: Context): Boolean {
+        return when (AppCompatDelegate.getDefaultNightMode()) {
+            AppCompatDelegate.MODE_NIGHT_YES -> true
+            AppCompatDelegate.MODE_NIGHT_NO -> false
+            else -> {
+                val mask = ctx.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                mask == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+    }
+
     fun set(ctx: Context, mode: Int) {
         save(ctx, mode)
         AppCompatDelegate.setDefaultNightMode(mode)

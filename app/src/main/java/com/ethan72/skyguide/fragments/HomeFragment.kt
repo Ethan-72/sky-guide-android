@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.R
+import com.ethan72.skyguide.WebThemeBridge
 
 /**
  * 首页：直接加载线上 H5，JS / DOM Storage / 网页内路由与弹窗均已开启。
@@ -69,6 +70,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 progressBar?.visibility = View.GONE
+                // 页面加载完成即把原生端的日夜状态同步给 H5
+                WebThemeBridge.apply(view, requireContext())
             }
 
             override fun onReceivedError(
@@ -164,6 +167,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback!!)
         backCallback?.isEnabled = !isHidden
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从「我」页面切完深色模式回来时补一次注入，覆盖 WebView 恢复状态但未触发 onPageFinished 的情况
+        WebThemeBridge.apply(webView, requireContext())
     }
 
     private fun handleUrl(url: String?): Boolean {
