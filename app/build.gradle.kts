@@ -58,6 +58,9 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation(libs.material)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // 二维码生成 + 相机扫码（扫一扫 / 我的二维码）
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

@@ -16,6 +16,7 @@ import com.ethan72.skyguide.ChatActivity
 import com.ethan72.skyguide.FriendItem
 import com.ethan72.skyguide.FriendRequest
 import com.ethan72.skyguide.R
+import com.ethan72.skyguide.ScanAddActivity
 import com.ethan72.skyguide.SessionStore
 import com.ethan72.skyguide.SupabaseSocialApi
 
@@ -52,6 +53,15 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
         val recyclerView = view.findViewById<RecyclerView>(R.id.rvFriends)
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = adapter
+
+        // 扫一扫：从好友页右上角进入，相机权限在扫码页内动态申请
+        view.findViewById<View>(R.id.btnScan).setOnClickListener {
+            if (!SessionStore.isLoggedIn(requireContext())) {
+                Toast.makeText(requireContext(), R.string.scan_login_required, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            startActivity(Intent(requireContext(), ScanAddActivity::class.java))
+        }
 
         view.findViewById<Button>(R.id.btnAddFriend).setOnClickListener {
             boxSearch.visibility = if (boxSearch.visibility == View.VISIBLE) View.GONE else View.VISIBLE

@@ -5,6 +5,19 @@
     <!-- A3：调用 Supabase Auth 需要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 扫一扫：相机为可选硬件，无相机设备（如部分模拟器/平板）时应用仍可安装 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+
     <application
         android:name=".SkyGuideApp"
         android:allowBackup="true"
@@ -47,6 +60,25 @@
             android:name=".ChatActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 阶段六：个人资料页 / 我的二维码 / 设置页 -->
+        <activity
+            android:name=".ProfileDetailActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".QrCodeActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ScanAddActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 
 </manifest>

@@ -3,61 +3,60 @@ package com.ethan72.skyguide.fragments
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.LoginActivity
+import com.ethan72.skyguide.ProfileDetailActivity
 import com.ethan72.skyguide.ProfileHit
+import com.ethan72.skyguide.QrCodeActivity
 import com.ethan72.skyguide.R
 import com.ethan72.skyguide.SessionStore
-import com.ethan72.skyguide.SupabaseAuth
+import com.ethan72.skyguide.SettingsActivity
 import com.ethan72.skyguide.SupabaseSocialApi
-import com.ethan72.skyguide.ThemePrefs
 
 /**
- * 「我」Tab：账号信息 / 完善资料 / 深色模式 / 关于 / 退出登录。
+ * 「我」Tab：1:1 仿微信结构。
  *
- * - 完善资料：昵称 + 光遇 ID，缺失光遇 ID 的老账号进入本页会被强制补填一次；
- * - 深色模式：跟随系统 / 深色 / 浅色，AppCompatDelegate 切换后立即生效；
- * - 语言入口暂未实现，布局里已隐藏；
- * - 管理员入口仅对写死的管理员邮箱渲染，其他账号不显示。
+ * - 头部资料卡片：大头像 + 昵称 + 光遇 ID，右上角二维码入口；点卡片进个人资料页；
+ * - 分组菜单：个人资料 / 我的二维码、设置 / 关于我们、管理员入口（仅 root@sky.com）；
+ * - 退出登录不再放在这一层，统一收进设置页，保持和微信一致的层级；
+ * - 游客态：卡片与各行均引导去登录。
  */
 class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
-    private lateinit var tvEmail: TextView
-    private lateinit var tvProfileInfo: TextView
+    private lateinit var tvNickname: TextView
+    private lateinit var tvSkyId: TextView
+    private lateinit var tvAvatarLetter: TextView
+    private lateinit var ivAvatar: ImageView
+    private lateinit var tvGuestHint: TextView
+    private lateinit var boxAdmin: View
+
     private var selfProfile: ProfileHit? = null
-    private var forcedDialogShown = false
+    private var autoPromptedProfile = false
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ctx = requireContext()
-        tvEmail = view.findViewById(R.id.tvEmail)
-        tvProfileInfo = view.findViewById(R.id.tvProfileInfo)
+        tvNickname = view.findViewById(R.id.tvNickname)
+        tvSkyId = view.findViewById(R.id.tvSkyId)
+        tvAvatarLetter = view.findViewById(R.id.tvAvatarLetter)
+        ivAvatar = view.findViewById(R.id.ivAvatar)
+        tvGuestHint = view.findViewById(R.id.tvGuestHint)
+        boxAdmin = view.findViewById(R.id.boxAdmin)
 
-        view.findViewById<View>(R.id.btnCompleteProfile).setOnClickListener {
-            showProfileDialog(forced = false, current = selfProfile)
+        view.findViewById<View>(R.id.cardHeader).setOnClickListener { openProfileDetail() }
+        view.findViewById<View>(R.id.ivQrEntry).setOnClickListener { openQr() }
+        view.findViewById<View>(R.id.rowProfile).setOnClickListener { openProfileDetail() }
+        view.findViewById<View>(R.id.rowQr).setOnClickListener { openQr() }
+
+        view.findViewById<View>(R.id.rowSettings).setOnClickListener {
+            startActivity(Intent(ctx, SettingsActivity::class.java))
         }
 
-        view.findViewById<View>(R.id.btnDarkMode).setOnClickListener {
-            showDarkModeDialog()
-        }
-
-        // 语言暂未实现：布局里已设为 gone，这里再兜一层，避免任何情况下露出空壳
-        view.findViewById<View>(R.id.btnLanguage).visibility = View.GONE
-
-        // 管理员入口：只有写死的管理员邮箱才渲染
-        val adminEntry = view.findViewById<View>(R.id.btnAdmin)
-        val email = SessionStore.email(ctx).orEmpty()
-        val isAdmin = email.isNotBlank() && email.equals(ADMIN_EMAIL, ignoreCase = true)
-        adminEntry.visibility = if (isAdmin) View.VISIBLE else View.GONE
-        adminEntry.setOnClickListener {
-            Toast.makeText(ctx, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
-        }
-
-        view.findViewById<View>(R.id.btnAbout).setOnClickListener {
+        view.findViewById<View>(R.id.rowAbout).setOnClickListener {
             AlertDialog.Builder(ctx)
                 .setTitle(R.string.profile_about)
                 .setMessage(R.string.about_disclaimer)
@@ -65,14 +64,12 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
                 .show()
         }
 
-        view.findViewById<View>(R.id.btnLogout).setOnClickListener {
-            val token = SessionStore.accessToken(ctx)
-            if (!token.isNullOrBlank()) SupabaseAuth.signOut(token)
-            SessionStore.clear(ctx)
-            val intent = Intent(ctx, LoginActivity::class.java)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            startActivity(intent)
-            requireActivity().finish()
+        // 管理员入口：只认登录邮箱，端上不做任何密码校验
+        val email = SessionStore.email(ctx).orEmpty()
+        val isAdmin = email.isNotBlank() && email.equals(ADMIN_EMAIL, ignoreCase = true)
+        boxAdmin.visibility = if (isAdmin) View.VISIBLE else View.GONE
+        view.findViewById<View>(R.id.rowAdmin).setOnClickListener {
+            Toast.makeText(ctx, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -83,144 +80,98 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
     private fun loadProfile() {
         val ctx = requireContext()
-        val email = SessionStore.email(ctx)
-        val loggedIn = !email.isNullOrBlank() && SessionStore.isLoggedIn(ctx)
-        tvEmail.text = if (loggedIn) {
-            getString(R.string.account_current, email)
-        } else {
-            getString(R.string.account_not_logged_in)
-        }
+        val loggedIn = SessionStore.isLoggedIn(ctx) && !SessionStore.email(ctx).isNullOrBlank()
         if (!loggedIn) {
-            tvProfileInfo.text = getString(R.string.account_not_logged_in)
+            selfProfile = null
+            tvNickname.text = getString(R.string.profile_guest_name)
+            tvSkyId.text = getString(R.string.profile_guest_hint)
+            tvAvatarLetter.text = "?"
+            tvAvatarLetter.visibility = View.VISIBLE
+            ivAvatar.visibility = View.GONE
+            tvGuestHint.visibility = View.VISIBLE
             return
         }
+        tvGuestHint.visibility = View.GONE
+
         SupabaseSocialApi.fetchMyProfile(ctx) { result ->
-            if (!isAdded || view == null) return@fetchMyProfile
+            if (!isAdded) return@fetchMyProfile
             val hit = result.getOrNull()
             selfProfile = hit
-            val nick = hit?.nickname?.takeIf { it.isNotBlank() }
+            renderProfile(hit)
+
             val sky = hit?.skyId?.takeIf { it.isNotBlank() }
-            tvProfileInfo.text = when {
-                sky != null -> getString(R.string.profile_info, sky, nick.orEmpty())
-                else -> getString(R.string.profile_info_missing)
-            }
-            // 光遇 ID 为空：强制补填一次，否则别人永远搜不到你
-            if (sky == null && !forcedDialogShown) {
-                forcedDialogShown = true
-                showProfileDialog(forced = true, current = hit)
+            if (sky == null && !autoPromptedProfile) {
+                autoPromptedProfile = true
+                Toast.makeText(requireContext(), R.string.profile_complete_forced, Toast.LENGTH_LONG).show()
+                startActivity(Intent(requireContext(), ProfileDetailActivity::class.java))
             }
         }
     }
 
-    private fun showProfileDialog(forced: Boolean, current: ProfileHit?) {
+    private fun renderProfile(hit: ProfileHit?) {
         val ctx = requireContext()
-        val density = resources.displayMetrics.density
-        val pad = (20 * density).toInt()
+        val nickname = hit?.nickname?.takeIf { it.isNotBlank() }
+            ?: SessionStore.email(ctx)?.substringBefore('@')
+            ?: getString(R.string.profile_guest_name)
+        val skyId = hit?.skyId?.takeIf { it.isNotBlank() }
 
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (12 * density).toInt(), pad, 0)
+        tvNickname.text = nickname
+        tvSkyId.text = if (skyId != null) {
+            getString(R.string.friend_sky_id, skyId)
+        } else {
+            getString(R.string.profile_no_sky_id)
         }
-        val etNickname = EditText(ctx).apply {
-            hint = getString(R.string.register_hint_nickname)
-            setText(current?.nickname.orEmpty())
-            setSingleLine(true)
-        }
-        val etSkyId = EditText(ctx).apply {
-            hint = getString(R.string.register_hint_sky_id)
-            setText(current?.skyId.orEmpty())
-            setSingleLine(true)
-        }
-        container.addView(etNickname)
-        container.addView(etSkyId)
+        tvAvatarLetter.text = nickname.take(1).uppercase()
 
-        val builder = AlertDialog.Builder(ctx)
-            .setTitle(if (forced) R.string.profile_complete_forced else R.string.profile_edit_title)
-            .setView(container)
-            .setPositiveButton(R.string.profile_save, null)
-        if (!forced) builder.setNegativeButton(android.R.string.cancel, null)
-        val dialog = builder.create()
-        dialog.setCancelable(!forced)
-        dialog.setCanceledOnTouchOutside(!forced)
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val nickname = etNickname.text.toString().trim()
-                val skyId = etSkyId.text.toString().trim()
-                when {
-                    nickname.isEmpty() -> {
-                        etNickname.error = getString(R.string.error_nickname_empty)
-                    }
-                    skyId.isEmpty() -> {
-                        etSkyId.error = getString(R.string.error_sky_id_empty)
-                    }
-                    !SupabaseSocialApi.isValidSkyId(skyId) -> {
-                        etSkyId.error = getString(R.string.error_sky_id_invalid)
-                    }
-                    else -> {
-                        SupabaseSocialApi.upsertMyProfile(ctx, nickname, skyId) { saved ->
-                            if (!isAdded) return@upsertMyProfile
-                            val error = saved.exceptionOrNull()
-                            when {
-                                error is SupabaseSocialApi.SkyIdTakenException -> {
-                                    etSkyId.error = getString(R.string.error_sky_id_taken)
-                                }
-                                error is SupabaseSocialApi.TablePermissionException -> {
-                                    Toast.makeText(ctx, getString(R.string.profile_save_no_permission), Toast.LENGTH_LONG).show()
-                                }
-                                error != null -> {
-                                    Toast.makeText(
-                                        ctx,
-                                        getString(R.string.profile_save_failed_detail, error.message.orEmpty()),
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                                else -> {
-                                    selfProfile = saved.getOrNull()
-                                    tvProfileInfo.text = getString(
-                                        R.string.profile_info,
-                                        skyId,
-                                        nickname
-                                    )
-                                    Toast.makeText(ctx, R.string.profile_saved, Toast.LENGTH_SHORT).show()
-                                    dialog.dismiss()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        val url = hit?.avatarUrl?.takeIf { it.isNotBlank() }
+        if (url != null) {
+            ivAvatar.visibility = View.VISIBLE
+            AvatarLoader.load(ivAvatar, url)
+        } else {
+            ivAvatar.visibility = View.GONE
+            ivAvatar.setImageDrawable(null)
         }
-        dialog.show()
+        tvAvatarLetter.visibility = if (url != null) View.GONE else View.VISIBLE
     }
 
-    private fun showDarkModeDialog() {
+    private fun openProfileDetail() {
         val ctx = requireContext()
-        val modes = intArrayOf(
-            ThemePrefs.MODE_FOLLOW_SYSTEM,
-            ThemePrefs.MODE_DARK,
-            ThemePrefs.MODE_LIGHT
+        if (!SessionStore.isLoggedIn(ctx)) {
+            goLogin()
+            return
+        }
+        startActivity(Intent(ctx, ProfileDetailActivity::class.java))
+    }
+
+    private fun openQr() {
+        val ctx = requireContext()
+        if (!SessionStore.isLoggedIn(ctx)) {
+            goLogin()
+            return
+        }
+        val skyId = selfProfile?.skyId?.takeIf { it.isNotBlank() }
+        if (skyId == null) {
+            Toast.makeText(ctx, R.string.profile_required_for_friend, Toast.LENGTH_LONG).show()
+            startActivity(Intent(ctx, ProfileDetailActivity::class.java))
+            return
+        }
+        startActivity(
+            Intent(ctx, QrCodeActivity::class.java)
+                .putExtra(QrCodeActivity.EXTRA_SKY_ID, skyId)
+                .putExtra(QrCodeActivity.EXTRA_NICKNAME, selfProfile?.nickname.orEmpty())
         )
-        val labels = arrayOf(
-            getString(R.string.dark_mode_follow_system),
-            getString(R.string.dark_mode_on),
-            getString(R.string.dark_mode_off)
-        )
-        val index = modes.indexOf(ThemePrefs.mode(ctx)).coerceAtLeast(0)
-        AlertDialog.Builder(ctx)
-            .setTitle(R.string.dark_mode_title)
-            .setSingleChoiceItems(labels, index) { dlg, which ->
-                ThemePrefs.set(ctx, modes[which])
-                dlg.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    }
+
+    private fun goLogin() {
+        val ctx = requireContext()
+        val intent = Intent(ctx, LoginActivity::class.java)
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        startActivity(intent)
+        requireActivity().finish()
     }
 
     companion object {
-        /**
-         * 管理员邮箱白名单：只有该账号登录后才会渲染「管理员入口」。
-         * 仅比对登录成功后的 email，不在端上做任何密码校验（密码一律交给 Supabase Auth）。
-         */
-        private const val ADMIN_EMAIL = "root@sky.com"
+        /** 管理员邮箱白名单：只有该账号登录后才会渲染「管理员入口」。 */
+        const val ADMIN_EMAIL = "root@sky.com"
     }
 }
