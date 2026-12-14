@@ -23,8 +23,8 @@ android {
         applicationId = "com.ethan72.skyguide"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1-stage8"
+        versionCode = 3
+        versionName = "1.2-stage9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
