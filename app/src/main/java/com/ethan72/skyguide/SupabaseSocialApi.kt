@@ -889,6 +889,30 @@ object SupabaseSocialApi {
         }
     }
 
+    /**
+     * 注销账号：调用 security definer RPC 删除云端账号及全部业务数据。
+     * 成功后调用方必须清本地会话并退出登录。
+     */
+    fun deleteMyAccount(ctx: Context, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                if (!SessionStore.isLoggedIn(ctx)) throw IllegalStateException("未登录")
+                if (SessionStore.accessToken(ctx).isNullOrBlank()) {
+                    throw IllegalStateException("登录已过期")
+                }
+                write(
+                    ctx,
+                    "/rest/v1/rpc/delete_my_account",
+                    "POST",
+                    JSONObject().toString(),
+                    "return=minimal"
+                )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
     /** 昵称与光遇 ID 都齐备，才允许加好友 / 被搜索到。 */
     fun isProfileComplete(hit: ProfileHit?): Boolean =
         hit != null && !hit.nickname.isNullOrBlank() && !hit.skyId.isNullOrBlank()

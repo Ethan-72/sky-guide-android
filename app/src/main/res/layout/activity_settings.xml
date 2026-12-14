@@ -260,6 +260,17 @@
                 android:text="@string/settings_logout"
                 android:textColor="#FFFFFFFF"
                 android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnDeleteAccount"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_btn_danger"
+                android:text="@string/settings_delete_account"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp"
+                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

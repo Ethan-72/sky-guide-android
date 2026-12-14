@@ -195,6 +195,13 @@
     <string name="settings_login">去登录</string>
     <string name="settings_logout_confirm">退出后将清除本机登录状态，确定退出吗？</string>
     <string name="settings_logout_ok">确定退出</string>
+    <string name="settings_delete_account">注销账号</string>
+    <string name="settings_delete_account_title">注销账号</string>
+    <string name="settings_delete_account_confirm">注销后账号、好友、聊天记录和表情将被永久删除，且无法恢复。确定继续吗？</string>
+    <string name="settings_delete_account_ok">确认注销</string>
+    <string name="settings_deleting">正在注销…</string>
+    <string name="settings_delete_account_ok_toast">账号已注销</string>
+    <string name="settings_delete_account_failed">注销失败：%1$s</string>
     <string name="scan_title">扫一扫</string>
     <string name="scan_hint">将二维码放入框内，即可自动识别</string>
     <string name="scan_open">扫一扫</string>

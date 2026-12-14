@@ -21,6 +21,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var tvDarkModeValue: TextView
     private lateinit var btnAuthAction: android.widget.Button
+    private lateinit var btnDeleteAccount: android.widget.Button
 
     private val labels: Array<String> by lazy {
         arrayOf(
@@ -41,6 +42,7 @@ class SettingsActivity : AppCompatActivity() {
 
         tvDarkModeValue = findViewById(R.id.tvDarkModeValue)
         btnAuthAction = findViewById(R.id.btnAuthAction)
+        btnDeleteAccount = findViewById(R.id.btnDeleteAccount)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.rowDarkMode).setOnClickListener { showDarkModeSheet() }
@@ -63,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
         }.getOrNull() ?: "--"
 
         btnAuthAction.setOnClickListener { onAuthAction() }
+        btnDeleteAccount.setOnClickListener { confirmDeleteAccount() }
     }
 
     override fun onResume() {
@@ -77,6 +80,42 @@ class SettingsActivity : AppCompatActivity() {
 
         val loggedIn = SessionStore.isLoggedIn(this) && !SessionStore.email(this).isNullOrBlank()
         btnAuthAction.setText(if (loggedIn) R.string.settings_logout else R.string.settings_login)
+        btnDeleteAccount.visibility = if (loggedIn) View.VISIBLE else View.GONE
+    }
+
+    /** 注销账号：二次确认不可恢复，成功后清云端数据 + 本地会话并回登录页。 */
+    private fun confirmDeleteAccount() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_delete_account_title)
+            .setMessage(R.string.settings_delete_account_confirm)
+            .setNegativeButton(R.string.action_back, null)
+            .setPositiveButton(R.string.settings_delete_account_ok) { _, _ ->
+                btnDeleteAccount.isEnabled = false
+                btnDeleteAccount.setText(R.string.settings_deleting)
+                SupabaseSocialApi.deleteMyAccount(this) { result ->
+                    if (isFinishing) return@deleteMyAccount
+                    val error = result.exceptionOrNull()
+                    if (error != null) {
+                        btnDeleteAccount.isEnabled = true
+                        btnDeleteAccount.setText(R.string.settings_delete_account)
+                        Toast.makeText(
+                            this,
+                            getString(R.string.settings_delete_account_failed, error.message.orEmpty()),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@deleteMyAccount
+                    }
+                    MessageNotifier.stop()
+                    AvatarLoader.clear()
+                    SessionStore.clear(this)
+                    Toast.makeText(this, R.string.settings_delete_account_ok_toast, Toast.LENGTH_SHORT).show()
+                    val intent = Intent(this, LoginActivity::class.java)
+                    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    startActivity(intent)
+                    finish()
+                }
+            }
+            .show()
     }
 
     private fun showDarkModeSheet() {
