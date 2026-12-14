@@ -22,7 +22,13 @@ class SplashActivity : AppCompatActivity() {
         const val LOGO_DURATION_MS = 720L
         const val TITLE_DURATION_MS = 520L
         const val TITLE_DELAY_MS = 180L
+        const val PREFS = "splash_prefs"
+        const val KEY_PLAYED = "splash_played"
     }
+
+    /** 本次页面启动的动画集合，onDestroy 统一取消。 */
+    private val running = ArrayList<android.animation.Animator>()
+    private val logoHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,8 +45,20 @@ class SplashActivity : AppCompatActivity() {
         title.alpha = 0f
         glow.alpha = 0f
 
+        // 只有首次启动播放动画；之后再冷启动直接给终态并立即跳转，不再让用户干等 2 秒
+        if (!isFirstLaunch()) {
+            logo.translationY = 0f
+            logo.alpha = 1f
+            title.translationY = 0f
+            title.alpha = 1f
+            glow.alpha = 1f
+            goNext()
+            return
+        }
+        markLaunched()
+
         // Logo：从底端上浮 + 淡入
-        AnimatorSet().apply {
+        val logoSet = AnimatorSet().apply {
             playTogether(
                 ObjectAnimator.ofFloat(logo, View.TRANSLATION_Y, rise, 0f),
                 ObjectAnimator.ofFloat(logo, View.ALPHA, 0f, 1f)
@@ -49,9 +67,10 @@ class SplashActivity : AppCompatActivity() {
             interpolator = DecelerateInterpolator()
             start()
         }
+        running += logoSet
 
         // 文字：稍晚一点跟上，节奏更自然
-        AnimatorSet().apply {
+        val titleSet = AnimatorSet().apply {
             playTogether(
                 ObjectAnimator.ofFloat(title, View.TRANSLATION_Y, rise * 0.45f, 0f),
                 ObjectAnimator.ofFloat(title, View.ALPHA, 0f, 1f)
@@ -61,6 +80,7 @@ class SplashActivity : AppCompatActivity() {
             interpolator = DecelerateInterpolator()
             start()
         }
+        running += titleSet
 
         // 光晕：先淡入，再缓慢呼吸
         val glowFadeIn = ObjectAnimator.ofFloat(glow, View.ALPHA, 0f, 1f).apply {
@@ -70,12 +90,37 @@ class SplashActivity : AppCompatActivity() {
         val glowBreath = ObjectAnimator.ofFloat(glow, View.ALPHA, 1f, 0.62f, 1f).apply {
             duration = 1600L
         }
-        AnimatorSet().apply {
+        val glowSet = AnimatorSet().apply {
             playSequentially(glowFadeIn, glowBreath)
             start()
         }
+        running += glowSet
 
-        logo.postDelayed({ goNext() }, HOLD_MS)
+        logoHandler.postDelayed({ goNext() }, HOLD_MS)
+    }
+
+    /** 首次启动标记存本地：卸载重装或清数据后会重新播一次。 */
+    private fun isFirstLaunch(): Boolean {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        return !prefs.getBoolean(KEY_PLAYED, false)
+    }
+
+    private fun markLaunched() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PLAYED, true).apply()
+    }
+
+    /** 开屏页不留返回栈：按返回与动画结束走同一出口，绝不退回开屏。 */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        goNext()
+    }
+
+    override fun onDestroy() {
+        // 页面销毁时立刻停掉动画，避免 postDelayed 回调打到已销毁的 Activity
+        running.forEach { it.cancel() }
+        running.clear()
+        logoHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     private fun goNext() {
