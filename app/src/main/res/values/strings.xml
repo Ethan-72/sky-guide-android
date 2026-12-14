@@ -238,4 +238,8 @@
     <string name="chat_not_friend">你们已不是好友，请重新添加后再聊天</string>
     <string name="chat_not_friend_hint">已不是好友，无法发送消息</string>
     <string name="conversation_unread">未读</string>
+    <string name="scan_source_title">选择识别方式</string>
+    <string name="scan_source_camera">扫描二维码</string>
+    <string name="scan_source_gallery">从相册识别</string>
+    <string name="scan_gallery_not_found">图片里没有识别到二维码</string>
 </resources>

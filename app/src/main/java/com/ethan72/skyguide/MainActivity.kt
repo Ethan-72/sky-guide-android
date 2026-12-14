@@ -91,6 +91,30 @@ class MainActivity : AppCompatActivity() {
         requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (SessionStore.isLoggedIn(this)) refreshUnreadBadge()
+    }
+
+    /** 底部「消息」Tab 角标：统计本地已读水位之后的会话数，进入会话即清零。 */
+    private fun refreshUnreadBadge() {
+        SupabaseSocialApi.fetchConversations(this) { result ->
+            if (isFinishing || isDestroyed) return@fetchConversations
+            val list = result.getOrNull() ?: return@fetchConversations
+            val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
+            val count = list.count { ReadMarks.isUnread(this, it.peerId, it.lastAt) }
+            if (count <= 0) {
+                nav.removeBadge(R.id.tab_messages)
+                return@fetchConversations
+            }
+            nav.getOrCreateBadge(R.id.tab_messages).apply {
+                maxCharacterCount = 3
+                number = count
+                isVisible = true
+            }
+        }
+    }
+
     private fun showTab(tag: String) {
         val target = supportFragmentManager.findFragmentByTag(tag) ?: return
         supportFragmentManager.beginTransaction().apply {

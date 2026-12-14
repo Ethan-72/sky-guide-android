@@ -9,7 +9,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.RGBLuminanceSource
 import com.journeyapps.barcodescanner.ScanOptions
+import android.graphics.BitmapFactory
+import android.net.Uri
 
 /**
  * 扫一扫加好友。
@@ -28,6 +37,15 @@ class ScanAddActivity : AppCompatActivity() {
             return@registerForActivityResult
         }
         handleScan(contents)
+    }
+
+    /** 从相册选图识别：没有相机权限或二维码在截图里时也能加好友。 */
+    private val pickQrImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) {
+            finish()
+            return@registerForActivityResult
+        }
+        decodeQrFromUri(uri)
     }
 
     private val permissionLauncher =
@@ -49,9 +67,65 @@ class ScanAddActivity : AppCompatActivity() {
             return
         }
 
+        AlertDialog.Builder(this)
+            .setTitle(R.string.scan_source_title)
+            .setItems(
+                arrayOf(getString(R.string.scan_source_camera), getString(R.string.scan_source_gallery))
+            ) { _, which ->
+                if (which == 0) requestCamera() else pickQrImage.launch("image/*")
+            }
+            .setOnCancelListener { finish() }
+            .show()
+    }
+
+    /** 相机权限走动态申请，拒绝只提示一次，不二次弹窗骚扰。 */
+    private fun requestCamera() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) startScan() else permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    /** 相册图本地解码：先按尺寸降采样，再用 zxing 硬解二维码。 */
+    private fun decodeQrFromUri(uri: Uri) {
+        val raw = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = if (longest > 1600) 2 else 1
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = contentResolver.openInputStream(uri)
+                ?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return@runCatching null
+            val w = bmp.width
+            val h = bmp.height
+            if (w <= 0 || h <= 0) {
+                bmp.recycle()
+                return@runCatching null
+            }
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            bmp.recycle()
+            val binary = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, pixels)))
+            val reader = MultiFormatReader()
+            val hints = HashMap<DecodeHintType, Any>()
+            hints[DecodeHintType.POSSIBLE_FORMATS] = listOf(BarcodeFormat.QR_CODE)
+            hints[DecodeHintType.TRY_HARDER] = true
+            reader.setHints(hints)
+            try {
+                reader.decodeWithState(binary).text
+            } catch (e: NotFoundException) {
+                null
+            } finally {
+                reader.reset()
+            }
+        }.getOrNull()
+
+        if (raw.isNullOrBlank()) {
+            Toast.makeText(this, R.string.scan_gallery_not_found, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        handleScan(raw)
     }
 
     private fun startScan() {
