@@ -40,6 +40,18 @@
             android:layout_height="wrap_content"
             android:textColor="@color/bubble_me_text"
             android:textSize="15sp" />
+
+        <!-- 表情/GIF：sticker 消息显示这里，隐藏文字气泡；限制最大宽高避免撑爆屏幕 -->
+        <ImageView
+            android:id="@+id/ivSticker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
+            android:contentDescription="@string/chat_sticker_entry"
+            android:maxHeight="180dp"
+            android:maxWidth="180dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

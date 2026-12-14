@@ -1,5 +1,9 @@
 package com.ethan72.skyguide
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,7 +14,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -37,8 +44,33 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var quoteBar: LinearLayout
     private lateinit var tvQuotePreview: TextView
 
+    // 自定义表情面板
+    private lateinit var stickerPanel: LinearLayout
+    private lateinit var rvStickers: RecyclerView
+    private lateinit var tvStickerEmpty: TextView
+    private lateinit var stickerAdapter: StickerAdapter
+
     /** 当前被引用回复的消息；null 表示普通发送。 */
     private var quoting: SocialMessage? = null
+
+    /** 表情列表是否已加载过（会话内只拉一次，添加/删除后手动刷新）。 */
+    private var stickersLoaded = false
+
+    // 选图：所有图片类型（含 GIF）；拿到 Uri 后上传
+    private val pickSticker: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) uploadSticker(uri)
+        }
+
+    // 相册权限：Android 13+ READ_MEDIA_IMAGES，低版本 READ_EXTERNAL_STORAGE
+    private val requestMedia: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                pickSticker.launch("image/*")
+            } else {
+                Toast.makeText(this, R.string.chat_sticker_permission_denied, Toast.LENGTH_LONG).show()
+            }
+        }
 
     private val handler = Handler(Looper.getMainLooper())
     private var realtime: SupabaseRealtimeClient? = null
@@ -73,6 +105,9 @@ class ChatActivity : AppCompatActivity() {
         input = findViewById(R.id.etChatInput)
         quoteBar = findViewById(R.id.quoteBar)
         tvQuotePreview = findViewById(R.id.tvQuotePreview)
+        stickerPanel = findViewById(R.id.stickerPanel)
+        rvStickers = findViewById(R.id.rvStickers)
+        tvStickerEmpty = findViewById(R.id.tvStickerEmpty)
 
         findViewById<TextView>(R.id.tvChatTitle).text =
             peerName.ifBlank { peerSky.ifBlank { peerId.take(8) } }
@@ -114,6 +149,16 @@ class ChatActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnQuoteCancel).setOnClickListener { clearQuote() }
         findViewById<Button>(R.id.btnChatSend).setOnClickListener { send() }
+
+        // 表情面板：横向列表 + 点击发送 + 长按删除
+        stickerAdapter = StickerAdapter(
+            onPick = { sticker -> sendSticker(sticker.url) },
+            onDelete = { sticker -> deleteSticker(sticker) }
+        )
+        rvStickers.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        rvStickers.adapter = stickerAdapter
+        findViewById<View>(R.id.btnStickerEntry).setOnClickListener { toggleStickerPanel() }
+        findViewById<View>(R.id.btnStickerAdd).setOnClickListener { addStickerWithPermission() }
 
         // 首屏历史一次性拉取，之后完全交给 Realtime 推送
         reload(true)
@@ -269,6 +314,134 @@ class ChatActivity : AppCompatActivity() {
                 input.setText(text)
                 if (quoted != null) beginQuote(quoted)
                 Toast.makeText(this, R.string.load_failed_social, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // ==================== 自定义表情 / GIF ====================
+
+    /** 表情入口：展开/收起面板；首次展开时加载我的表情列表。 */
+    private fun toggleStickerPanel() {
+        val opening = stickerPanel.visibility != View.VISIBLE
+        stickerPanel.visibility = if (opening) View.VISIBLE else View.GONE
+        if (opening && !stickersLoaded) loadStickers()
+    }
+
+    private fun loadStickers() {
+        stickersLoaded = true
+        SupabaseSocialApi.fetchStickers(this) { result ->
+            if (isFinishing) return@fetchStickers
+            val list = result.getOrNull()
+            if (list == null) {
+                stickersLoaded = false
+                Toast.makeText(this, R.string.chat_sticker_load_failed, Toast.LENGTH_SHORT).show()
+                return@fetchStickers
+            }
+            stickerAdapter.submit(list)
+            tvStickerEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** 添加表情：先申请相册权限，同意后再打开系统相册（所有图片类型，含 GIF）。 */
+    private fun addStickerWithPermission() {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val granted = ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            pickSticker.launch("image/*")
+        } else {
+            requestMedia.launch(perm)
+        }
+    }
+
+    /** 读取所选图片字节 → 上传 stickers 桶 → 写 user_stickers → 刷新面板。 */
+    private fun uploadSticker(uri: Uri) {
+        val bytes: ByteArray? = runCatching {
+            contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(this, R.string.chat_sticker_pick_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val data = bytes
+        // GIF 要保留 gif 扩展名，否则 Glide 拿不到动图 MIME
+        val mime = contentResolver.getType(uri).orEmpty()
+        val ext = when {
+            mime.contains("gif", ignoreCase = true) -> "gif"
+            mime.contains("png", ignoreCase = true) -> "png"
+            mime.contains("webp", ignoreCase = true) -> "webp"
+            else -> "jpg"
+        }
+        Toast.makeText(this, R.string.chat_sticker_uploading, Toast.LENGTH_SHORT).show()
+        SupabaseSocialApi.uploadSticker(this, data, ext) { uploadResult ->
+            if (isFinishing) return@uploadSticker
+            val url = uploadResult.getOrNull()
+            if (url == null) {
+                Toast.makeText(
+                    this,
+                    getString(R.string.chat_sticker_add_failed, uploadResult.exceptionOrNull()?.message.orEmpty()),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@uploadSticker
+            }
+            SupabaseSocialApi.addSticker(this, url) { addResult ->
+                if (isFinishing) return@addSticker
+                if (addResult.isSuccess) {
+                    Toast.makeText(this, R.string.chat_sticker_added, Toast.LENGTH_SHORT).show()
+                    loadStickers()
+                } else {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.chat_sticker_add_failed, addResult.exceptionOrNull()?.message.orEmpty()),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    /** 点表情直接发送：message_type=sticker + media_url，content 用 [表情] 占位（兼容引用摘要）。 */
+    private fun sendSticker(url: String) {
+        val quoted = quoting
+        val replyToId = quoted?.id?.toLongOrNull()
+        // 引用 sticker 时摘要显示 [表情]，不崩
+        val replyPreview = quoted?.let { msg ->
+            if (msg.messageType == "sticker") {
+                getString(R.string.chat_sticker_content)
+            } else {
+                msg.content.trim().replace('\n', ' ').let { if (it.length > 60) it.take(60) + "…" else it }
+            }
+        }
+        clearQuote()
+        SupabaseSocialApi.sendMessage(
+            this, peerId, getString(R.string.chat_sticker_content),
+            replyToId, replyPreview, "sticker", url
+        ) { result ->
+            if (isFinishing) return@sendMessage
+            if (result.isSuccess) {
+                reload(true)
+            } else {
+                if (quoted != null) beginQuote(quoted)
+                Toast.makeText(this, R.string.chat_sticker_send_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun deleteSticker(sticker: UserSticker) {
+        SupabaseSocialApi.deleteSticker(this, sticker) { result ->
+            if (isFinishing) return@deleteSticker
+            if (result.isSuccess) {
+                Toast.makeText(this, R.string.chat_sticker_deleted, Toast.LENGTH_SHORT).show()
+                loadStickers()
+            } else {
+                Toast.makeText(
+                    this,
+                    getString(R.string.chat_sticker_add_failed, result.exceptionOrNull()?.message.orEmpty()),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

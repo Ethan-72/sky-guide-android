@@ -192,7 +192,9 @@ class SupabaseRealtimeClient(
                     content = row.optString("content"),
                     createdAt = row.optString("created_at"),
                     replyToId = SupabaseSocialApi.parseLongOrNull(row, "reply_to_id"),
-                    replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() }
+                    replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() },
+                    messageType = row.optString("message_type").takeIf { it.isNotBlank() } ?: "text",
+                    mediaUrl = row.optString("media_url").takeIf { it.isNotBlank() }
                 )
                 if (msg.id.isNotBlank()) main.post { onInsert(msg) }
             }

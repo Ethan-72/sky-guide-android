@@ -89,6 +89,22 @@
     <string name="chat_quote_cancel">取消</string>
     <string name="chat_quote_prefix">%1$s：%2$s</string>
     <string name="chat_quote_you">我</string>
+    <!-- 阶段七 模块二 子步骤3：自定义表情/GIF -->
+    <string name="chat_sticker_entry">表情</string>
+    <string name="chat_sticker_panel_title">我的表情</string>
+    <string name="chat_sticker_add">添加表情</string>
+    <string name="chat_sticker_hint">从相册选图片或 GIF，添加后点一下即可发送</string>
+    <string name="chat_sticker_pick_failed">无法读取所选图片，请重试</string>
+    <string name="chat_sticker_permission_denied">需要相册权限才能添加表情</string>
+    <string name="chat_sticker_uploading">正在添加表情…</string>
+    <string name="chat_sticker_added">表情已添加</string>
+    <string name="chat_sticker_add_failed">添加失败：%1$s</string>
+    <string name="chat_sticker_load_failed">表情列表加载失败</string>
+    <string name="chat_sticker_empty">还没有表情，点「添加表情」从相册选一张</string>
+    <string name="chat_sticker_content">[表情]</string>
+    <string name="chat_sticker_send_failed">表情发送失败，请重试</string>
+    <string name="chat_sticker_delete">删除表情</string>
+    <string name="chat_sticker_deleted">表情已删除</string>
 
     <string name="login_no_account">还没有账号？点击注册</string>
     <string name="register_title">注册新账号</string>

@@ -57,6 +57,13 @@ data class FriendRequest(
     val skyId: String?
 )
 
+/** 用户自定义表情（来自 user_stickers 表）。 */
+data class UserSticker(
+    val id: Long,
+    val url: String,
+    val createdAt: String
+)
+
 /** 一对一聊天消息。 */
 data class SocialMessage(
     val id: String,
@@ -67,7 +74,11 @@ data class SocialMessage(
     /** 被引用消息的 id（chat_messages.id 为 bigint），无引用时为 null。 */
     val replyToId: Long? = null,
     /** 被引用消息的文本摘要，无引用时为 null。 */
-    val replyPreview: String? = null
+    val replyPreview: String? = null,
+    /** text（默认）或 sticker；sticker 时正文一般以 [表情] 占位，实际内容看 mediaUrl。 */
+    val messageType: String = "text",
+    /** sticker 消息的公开图片 URL；text 消息为 null。 */
+    val mediaUrl: String? = null
 )
 
 object SupabaseSocialApi {
@@ -444,7 +455,8 @@ object SupabaseSocialApi {
                     "and(sender_id.eq.$peerId,receiver_id.eq.$uid))"
                 val body = get(
                     ctx,
-                    "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at,reply_to_id,reply_preview&" +
+                    "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at," +
+                        "reply_to_id,reply_preview,message_type,media_url&" +
                         "$filter&order=created_at.asc&limit=300"
                 )
                 val arr = JSONArray(body)
@@ -459,7 +471,9 @@ object SupabaseSocialApi {
                             content = row.optString("content"),
                             createdAt = row.optString("created_at"),
                             replyToId = parseLongOrNull(row, "reply_to_id"),
-                            replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() }
+                            replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() },
+                            messageType = row.optString("message_type").takeIf { it.isNotBlank() } ?: "text",
+                            mediaUrl = row.optString("media_url").takeIf { it.isNotBlank() }
                         )
                     )
                 }
@@ -469,13 +483,18 @@ object SupabaseSocialApi {
         }
     }
 
-    /** 发送一条聊天消息。携带 replyToId/replyPreview 时即为引用回复。 */
+    /**
+     * 发送一条聊天消息。携带 replyToId/replyPreview 时即为引用回复。
+     * [messageType] 为 sticker 时必须带 [mediaUrl]，写入表情消息。
+     */
     fun sendMessage(
         ctx: Context,
         peerId: String,
         content: String,
         replyToId: Long? = null,
         replyPreview: String? = null,
+        messageType: String = "text",
+        mediaUrl: String? = null,
         callback: (Result<Unit>) -> Unit
     ) {
         executor.execute {
@@ -488,6 +507,11 @@ object SupabaseSocialApi {
                 // bigint 的 reply_to_id：仅当有值时写入，避免把 null 当字符串写库
                 if (replyToId != null) payload.put("reply_to_id", replyToId)
                 if (!replyPreview.isNullOrBlank()) payload.put("reply_preview", replyPreview)
+                val type = if (messageType == "sticker") "sticker" else "text"
+                payload.put("message_type", type)
+                if (type == "sticker" && !mediaUrl.isNullOrBlank()) {
+                    payload.put("media_url", mediaUrl)
+                }
                 write(
                     ctx,
                     "/rest/v1/chat_messages",
@@ -704,6 +728,142 @@ object SupabaseSocialApi {
                     prefer = "return=minimal"
                 )
                 publicUrl
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    // ==================== 自定义表情 / GIF ====================
+
+    /**
+     * 上传一张表情图片/GIF 到 stickers 公开桶的本人目录，返回公开 URL。
+     * 只上传文件，不写 user_stickers——写入由 [addSticker] 完成，方便失败时各自回滚。
+     */
+    fun uploadSticker(
+        ctx: Context,
+        bytes: ByteArray,
+        ext: String,
+        callback: (Result<String>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("登录已过期")
+
+                val cleanExt = ext.lowercase(Locale.US).removePrefix(".").ifBlank { "gif" }
+                val mime = when (cleanExt) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    "gif" -> "image/gif"
+                    else -> "image/jpeg"
+                }
+                val objectPath = "$uid/sticker_${System.currentTimeMillis()}.$cleanExt"
+
+                val builder = Request.Builder()
+                    .url("${baseUrl()}/storage/v1/object/stickers/$objectPath")
+                    .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
+                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Cache-Control", "no-cache")
+                client.newCall(builder.build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        val text = response.body?.string().orEmpty()
+                        throw IllegalStateException("上传失败 HTTP ${response.code}: ${text.take(200)}")
+                    }
+                }
+                "${baseUrl()}/storage/v1/object/public/stickers/$objectPath"
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 把一条表情 URL 写入当前用户的 user_stickers。 */
+    fun addSticker(ctx: Context, url: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                write(
+                    ctx,
+                    "/rest/v1/user_stickers",
+                    "POST",
+                    JSONObject().put("user_id", uid).put("url", url).toString(),
+                    "return=minimal"
+                )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 读取当前用户的表情列表，按添加时间倒序。 */
+    fun fetchStickers(ctx: Context, callback: (Result<List<UserSticker>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val body = get(
+                    ctx,
+                    "/rest/v1/user_stickers?select=id,url,created_at&user_id=eq.$uid&order=created_at.desc&limit=200"
+                )
+                val arr = JSONArray(body)
+                val list = ArrayList<UserSticker>()
+                for (i in 0 until arr.length()) {
+                    val row = arr.getJSONObject(i)
+                    val url = row.optString("url")
+                    if (url.isBlank()) continue
+                    list.add(
+                        UserSticker(
+                            id = parseLongOrNull(row, "id") ?: continue,
+                            url = url,
+                            createdAt = row.optString("created_at")
+                        )
+                    )
+                }
+                list
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /**
+     * 删除当前用户的一个表情：先删 user_stickers 行，再尽力删桶里的对象。
+     * Storage 删失败不影响本地刷新（对象留着只是占空间，不影响功能）。
+     */
+    fun deleteSticker(ctx: Context, sticker: UserSticker, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("登录已过期")
+
+                // 先删库记录（RLS 保证只能删自己的）
+                val del = Request.Builder()
+                    .url("${baseUrl()}/rest/v1/user_stickers?id=eq.${sticker.id}&user_id=eq.$uid")
+                    .delete()
+                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Prefer", "return=minimal")
+                    .build()
+                client.newCall(del).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        val text = response.body?.string().orEmpty()
+                        throw IllegalStateException("删除失败 HTTP ${response.code}: ${text.take(200)}")
+                    }
+                }
+
+                // 再尽力删 Storage 对象：从公开 URL 里取 object path
+                val marker = "/storage/v1/object/public/stickers/"
+                val objectPath = sticker.url.substringAfter(marker, "")
+                if (objectPath.isNotBlank()) {
+                    val storageDel = Request.Builder()
+                        .url("${baseUrl()}/storage/v1/object/stickers/$objectPath")
+                        .delete()
+                        .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer $token")
+                        .build()
+                    client.newCall(storageDel).execute().use { it.close() }
+                }
+                Unit
             }
             main.post { callback(result) }
         }

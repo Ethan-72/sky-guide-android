@@ -58,6 +58,8 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation(libs.material)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // 表情/GIF 渲染：Glide 核心内置 GIF 解码，load(url) 自动播放动态 GIF
+    implementation("com.github.bumptech.glide:glide:4.16.0")
     // 二维码生成 + 相机扫码（扫一扫 / 我的二维码）
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
