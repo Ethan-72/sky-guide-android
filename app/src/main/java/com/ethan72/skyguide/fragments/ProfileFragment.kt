@@ -17,6 +17,8 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import android.content.Context
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.AvatarCropActivity
@@ -81,8 +83,16 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             if (granted) {
                 openGallery()
             } else {
+                // 拒绝就只提示，绝不打开相册；被勾了「不再询问」时直接引导去系统设置，
+                // 否则用户会一直看到同一句提示却永远打不开选图
+                if (!isAdded) return@registerForActivityResult
+                val stuck = !ActivityCompat.shouldShowRequestPermissionRationale(
+                    requireActivity(), avatarPermission()
+                )
                 Toast.makeText(
-                    requireContext(), R.string.avatar_permission_denied, Toast.LENGTH_LONG
+                    requireContext(),
+                    if (stuck) R.string.permission_denied_settings else R.string.avatar_permission_denied,
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }
@@ -228,9 +238,8 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         }
 
     /**
-     * 头像点击：
-     * - Android 13+ 直接打开系统 Photo Picker（按次授权，不需要相册权限，体验就是原生相册）；
-     * - 低版本仍走动态权限，拒绝只 Toast，不打开选择器。
+     * 头像点击：一律先动态申请相册权限（13+ READ_MEDIA_IMAGES，低版本 READ_EXTERNAL_STORAGE），
+     * 没授权只提示、不打开相册；授权后才进系统图库。
      */
     private fun pickAvatarWithPermission() {
         val ctx = requireContext()
@@ -238,16 +247,26 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             goLogin()
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (hasAvatarPermission(ctx)) {
             openGallery()
             return
         }
-        val perm = avatarPermission()
-        if (ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED) {
-            openGallery()
-        } else {
-            requestAvatarPermission.launch(perm)
+        requestAvatarPermission.launch(avatarPermission())
+    }
+
+    /** Android 14 用户选「仅允许访问选中的照片」时，系统只授予 VISUAL_USER_SELECTED。 */
+    private fun hasAvatarPermission(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) ==
+                PackageManager.PERMISSION_GRANTED
+            ) return true
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                ContextCompat.checkSelfPermission(
+                    ctx, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
         }
+        return ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     /** 系统图库入口：13+ 用 Photo Picker（原生相册），低版本用 ACTION_PICK。 */

@@ -17,6 +17,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.File
 
@@ -61,7 +62,13 @@ class ProfileDetailActivity : AppCompatActivity() {
             if (granted) {
                 openGallery()
             } else {
-                Toast.makeText(this, R.string.avatar_permission_denied, Toast.LENGTH_LONG).show()
+                // 拒绝只提示、不打开相册；被永久拒绝时提示去系统设置里开启
+                val stuck = !ActivityCompat.shouldShowRequestPermissionRationale(this, mediaPermission())
+                Toast.makeText(
+                    this,
+                    if (stuck) R.string.permission_denied_settings else R.string.avatar_permission_denied,
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
 
@@ -138,20 +145,29 @@ class ProfileDetailActivity : AppCompatActivity() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
-    private fun pickAvatarWithPermission() {
-        // 13+ 系统相册（Photo Picker）按次授权，不需要存储权限；低版本保留动态申请
+    /** 13+ 要 READ_MEDIA_IMAGES；Android 14 用户选「仅选中的照片」时只授 VISUAL_USER_SELECTED。 */
+    private fun hasMediaPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            openGallery()
-            return
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) ==
+                PackageManager.PERMISSION_GRANTED
+            ) return true
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
         }
-        val perm = mediaPermission()
-        val granted = ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /** 点头像一律先动态申请相册权限；没授权只提示、不打开相册。 */
+    private fun pickAvatarWithPermission() {
+        if (hasMediaPermission()) {
             openGallery()
             return
         }
         pendingPickAvatar = true
-        requestMediaPermission.launch(perm)
+        requestMediaPermission.launch(mediaPermission())
     }
 
     private fun openGallery() {
