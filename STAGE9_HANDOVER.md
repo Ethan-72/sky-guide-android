@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 1e83267f5daaae613989ca00eb23d612_b3dfe5c5f7f811f1b4df52540072b1e8
+    ReservedCode1: 1oN77BWZnPaoe184febGFkgNgJlGK6rLRuFiJO7xEGUpaigtTLYQtzmBIletIbF9SewewxlenaLAOTV2TKs/Y6fugzrg/RNibC5X0cPNp7PtaV12Mbw/bbbHafRLvrftrzPK+Q9to+RyeLNxPpPrt9Cl3ePQ+5R8QL+upsPcuYewny5/Mtc0yYsFY0k=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 1e83267f5daaae613989ca00eb23d612_b3dfe5c5f7f811f1b4df52540072b1e8
+    ReservedCode2: 1oN77BWZnPaoe184febGFkgNgJlGK6rLRuFiJO7xEGUpaigtTLYQtzmBIletIbF9SewewxlenaLAOTV2TKs/Y6fugzrg/RNibC5X0cPNp7PtaV12Mbw/bbbHafRLvrftrzPK+Q9to+RyeLNxPpPrt9Cl3ePQ+5R8QL+upsPcuYewny5/Mtc0yYsFY0k=
+---
+
 # Sky Guide 阶段九交接说明
 
 版本：`1.2-stage9`（versionCode = 3）
@@ -116,3 +127,4 @@ lint：
 - 仓库不得提交 `local.properties`、`gradle.properties`。
 - 访问令牌不落盘、不写进仓库与文档，推送时使用一次性 URL。
 - `assets/www` 为 H5 构建产物，主题相关改动优先在原生 `WebThemeBridge` 侧兜底，避免重走 H5 构建链路。
+*（内容由AI生成，仅供参考）*
