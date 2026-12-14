@@ -48,7 +48,7 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = items[position]
         holder.tvBubble.text = item.content
-        val time = ChatTime.hhmm(item.createdAt)
+        val time = ChatTime.hhmmss(item.createdAt)
         holder.tvTime.text = time
         holder.tvTime.visibility = if (time.isEmpty()) View.GONE else View.VISIBLE
     }

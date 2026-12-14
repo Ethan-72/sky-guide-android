@@ -9,7 +9,7 @@ import java.util.TimeZone
  * 聊天时间格式化。
  *
  * Supabase 的 timestamptz 返回 UTC 的 ISO8601（形如 2026-12-11T09:20:31.123456+00:00），
- * 这里解析后换算成本地时区，只输出 HH:mm 用于气泡下方的时间戳。
+ * 这里解析后换算成本地时区，只输出 HH:mm:ss 用于气泡下方的时间戳。
  *
  * 之所以不用 java.time：minSdk 是 24，java.time 需要 API 26 或开启 desugaring，
  * 用 SimpleDateFormat 避免为此额外引入构建配置。
@@ -22,17 +22,17 @@ object ChatTime {
             isLenient = false
         }
 
-    private val hhmm: SimpleDateFormat =
-        SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val hhmmss: SimpleDateFormat =
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     /** 解析失败或格式异常时返回空串，由调用方决定是否隐藏时间控件。 */
     @Synchronized
-    fun hhmm(raw: String?): String {
+    fun hhmmss(raw: String?): String {
         val s = raw?.trim().orEmpty()
         if (s.length < 19) return ""
         val parsed = runCatching { iso.parse(s.substring(0, 19)) }.getOrNull() ?: return ""
         val offset = offsetMinutes(s)
-        return hhmm.format(Date(parsed.time - offset * 60_000L))
+        return hhmmss.format(Date(parsed.time - offset * 60_000L))
     }
 
     /** 解析尾部时区偏移，返回相对 UTC 的分钟数（东八区为 +480）。 */
