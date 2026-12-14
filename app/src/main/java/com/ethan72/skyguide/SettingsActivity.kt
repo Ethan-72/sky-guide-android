@@ -22,11 +22,13 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvDarkModeValue: TextView
     private lateinit var btnAuthAction: android.widget.Button
 
-    private val labels = intArrayOf(
-        R.string.dark_mode_follow_system,
-        R.string.dark_mode_on,
-        R.string.dark_mode_off
-    )
+    private val labels: Array<String> by lazy {
+        arrayOf(
+            getString(R.string.dark_mode_follow_system),
+            getString(R.string.dark_mode_on),
+            getString(R.string.dark_mode_off)
+        )
+    }
     private val modes = intArrayOf(
         ThemePrefs.MODE_FOLLOW_SYSTEM,
         ThemePrefs.MODE_DARK,
@@ -71,7 +73,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshUiState() {
         val mode = ThemePrefs.mode(this)
         val index = modes.indexOf(mode).takeIf { it >= 0 } ?: 0
-        tvDarkModeValue.text = getString(labels[index])
+        tvDarkModeValue.text = labels[index]
 
         val loggedIn = SessionStore.isLoggedIn(this) && !SessionStore.email(this).isNullOrBlank()
         btnAuthAction.setText(if (loggedIn) R.string.settings_logout else R.string.settings_login)
