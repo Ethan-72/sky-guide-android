@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.LoginActivity
+import com.ethan72.skyguide.MessageNotifier
 import com.ethan72.skyguide.ProfileDetailActivity
 import com.ethan72.skyguide.ProfileHit
 import com.ethan72.skyguide.QrCodeActivity
@@ -119,6 +120,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             .setMessage(R.string.settings_logout_confirm)
             .setNegativeButton(R.string.action_back, null)
             .setPositiveButton(R.string.settings_logout_ok) { _, _ ->
+                MessageNotifier.stop()
                 SessionStore.clear(ctx)
                 AvatarLoader.clear()
                 goLogin()

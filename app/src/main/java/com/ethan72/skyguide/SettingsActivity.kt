@@ -115,6 +115,7 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(R.string.settings_logout_confirm)
             .setNegativeButton(R.string.action_back, null)
             .setPositiveButton(R.string.settings_logout_ok) { _, _ ->
+                MessageNotifier.stop()
                 SessionStore.clear(this)
                 val intent = Intent(this, LoginActivity::class.java)
                 intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

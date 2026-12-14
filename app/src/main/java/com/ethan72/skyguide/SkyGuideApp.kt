@@ -7,5 +7,7 @@ class SkyGuideApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemePrefs.apply(this)
+        // 模块四：进程级消息监听与通知渠道，登录态由 MessageNotifier 自己判断
+        MessageNotifier.init(this)
     }
 }

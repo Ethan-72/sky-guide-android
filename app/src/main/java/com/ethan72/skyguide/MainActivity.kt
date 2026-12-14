@@ -1,8 +1,15 @@
 package com.ethan72.skyguide
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.ethan72.skyguide.fragments.FriendsFragment
@@ -16,6 +23,13 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
  * 首页是 WebView；消息、好友为原生 RecyclerView Tab；我 tab 为占位。
  */
 class MainActivity : AppCompatActivity() {
+
+    private val requestNotifications: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) {
+                Toast.makeText(this, R.string.notification_permission_denied, Toast.LENGTH_LONG).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +74,21 @@ class MainActivity : AppCompatActivity() {
         // 首次登录进入首页时补齐 profiles 资料，否则好友搜索找不到自己，别人也搜不到你
         if (SessionStore.isLoggedIn(this)) {
             SupabaseSocialApi.ensureProfile(this)
+            MessageNotifier.start()
+            requestNotificationPermissionIfNeeded()
         }
+    }
+
+    /** Android 13+ 只问一次；拒绝只提示，不影响其他功能。 */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val prefs = getSharedPreferences("sky_guide_notifications", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        prefs.edit().putBoolean("asked", true).apply()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun showTab(tag: String) {

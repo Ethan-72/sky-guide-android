@@ -680,6 +680,22 @@ object SupabaseSocialApi {
         }
     }
 
+    /** 按 UUID 取单个用户资料；通知横幅用它显示发送者昵称，缺失时回退 sky_id。 */
+    fun fetchProfile(ctx: Context, userId: String, callback: (Result<ProfileHit?>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val arr = JSONArray(
+                    get(
+                        ctx,
+                        "/rest/v1/profiles?select=id,nickname,sky_id,avatar_url&id=eq.${enc(userId)}&limit=1"
+                    )
+                )
+                if (arr.length() == 0) null else arr.getJSONObject(0).toHit()
+            }
+            main.post { callback(result) }
+        }
+    }
+
     /**
      * 上传头像到 Supabase Storage 的 avatars 公开桶，并把公开 URL 写回 profiles.avatar_url。
      *
