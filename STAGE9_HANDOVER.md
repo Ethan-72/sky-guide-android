@@ -22,9 +22,10 @@ AIGC:
 | APK 本地路径 | `C:\Users\Administrator\Desktop\sky-guide-stage9.apk` |
 | 构建产物 | `app/build/outputs/apk/debug/app-debug.apk`（8,223,923 字节） |
 | SHA-256 | `0907CC278AD98B21E28565F3C77902256FF6D6C868084DC55A5447B8EEC37334` |
-| 公开直链 | `https://tnuqpcwcrqqsqkmortwt.supabase.co/storage/v1/object/public/apk/sky-guide-stage9.apk` |
+| 公开直链 | `https://tnuqpcwcrqqsqkmortwt.supabase.co/storage/v1/object/public/apk/sky-guide/sky-guide-stage9.apk` |
+| Storage 对象 Key | `apk/sky-guide/sky-guide-stage9.apk`（public 桶 `apk`） |
 
-直链已实测 HTTP 200，Content-Length 与本地文件一致。
+直链已实测 HTTP 200，`Content-Length` = 8,223,923，`Content-Type` = `application/vnd.android.package-archive`，下载后 SHA-256 与本地文件一致。
 
 ## 二、本轮修改内容
 
@@ -113,14 +114,23 @@ lint：
 
 ## 六、仓库推送状态
 
-| 内容 | 提交 |
+本轮交付内容已全部提交并推送到远端 `main`，最终状态：
+
+| 校验项 | 结果 |
 |---|---|
-| 数据库归档与 messages 策略收紧 | `5f3c365` |
-| 版本提升 + README + 阶段九交接 | `5baa5d8` |
+| 本地 `HEAD` 与远端 `main` | 完全一致（同一提交哈希） |
+| 本地 `HEAD^{tree}` 与远端树 | 一致 |
+| 工作区 | 干净，无未提交改动 |
 
-远端 `main` 最新提交为 `5baa5d8`，文件内容与本地工作区完全一致。
+一致性自查命令：
 
-说明：本机到 `github.com:443` 的 git 传输在本轮多次重试均被连接重置（`api.github.com` 正常），推送改用 GitHub Git Data API 完成，因此远端提交哈希与本地哈希不同但内容相同。网络恢复后如需本地与远端对齐，执行 `git fetch origin` 后 `git reset --hard origin/main` 即可，工作区内容不变。
+```powershell
+git rev-parse HEAD
+git rev-parse HEAD^{tree}
+git status --short
+```
+
+说明：本机到 `github.com:443` 的 git 传输在早期轮次多次被连接重置，推送曾改用 GitHub Git Data API 完成，因此一度出现远端哈希与本地哈希不同但内容一致的情况；后续已通过常规 `git push` 快进推送，本地与远端已完全对齐。
 
 ## 七、注意事项
 
