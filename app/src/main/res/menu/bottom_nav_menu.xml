@@ -5,13 +5,13 @@
         android:icon="@drawable/ic_tab_home"
         android:title="@string/tab_home" />
     <item
-        android:id="@+id/tab_messages"
-        android:icon="@drawable/ic_tab_message"
-        android:title="@string/tab_messages" />
-    <item
         android:id="@+id/tab_friends"
         android:icon="@drawable/ic_tab_friends"
         android:title="@string/tab_friends" />
+    <item
+        android:id="@+id/tab_messages"
+        android:icon="@drawable/ic_tab_message"
+        android:title="@string/tab_messages" />
     <item
         android:id="@+id/tab_profile"
         android:icon="@drawable/ic_tab_profile"

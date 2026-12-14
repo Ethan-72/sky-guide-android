@@ -11,7 +11,9 @@ import com.ethan72.skyguide.R
 /** 好友 Tab 的适配器：只展示 status='accepted' 的好友。 */
 class FriendAdapter(
     /** 点击某个已接受好友时回调，用于进入聊天页。 */
-    private val onClick: (FriendItem) -> Unit
+    private val onClick: (FriendItem) -> Unit,
+    /** 长按某个好友时回调，用于弹出删除确认。 */
+    private val onLongClick: (FriendItem) -> Unit
 ) : RecyclerView.Adapter<FriendAdapter.ViewHolder>() {
 
     private val items = mutableListOf<FriendItem>()
@@ -51,6 +53,10 @@ class FriendAdapter(
                 itemView.context.getString(R.string.friend_sky_id, item.skyId)
             }
             itemView.setOnClickListener { onClick(item) }
+            itemView.setOnLongClickListener {
+                onLongClick(item)
+                true
+            }
         }
     }
 }

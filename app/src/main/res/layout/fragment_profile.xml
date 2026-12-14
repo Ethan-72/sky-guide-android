@@ -92,8 +92,9 @@
                 android:src="@drawable/ic_qr" />
         </LinearLayout>
 
-        <!-- 分组一：账号资料 -->
+        <!-- 分组一：账号资料（游客隐藏） -->
         <LinearLayout
+            android:id="@+id/groupAccount"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
@@ -308,5 +309,15 @@
             android:textColor="@color/text_tertiary"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnProfileAuth"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/bg_btn_danger"
+            android:text="@string/profile_login_now"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
     </LinearLayout>
 </ScrollView>

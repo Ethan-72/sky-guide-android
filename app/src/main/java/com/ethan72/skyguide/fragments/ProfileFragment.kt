@@ -3,6 +3,7 @@ package com.ethan72.skyguide.fragments
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -34,6 +35,9 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private lateinit var ivAvatar: ImageView
     private lateinit var tvGuestHint: TextView
     private lateinit var boxAdmin: View
+    private lateinit var btnProfileAuth: Button
+    private lateinit var groupAccount: View
+    private lateinit var ivQrEntry: View
 
     private var selfProfile: ProfileHit? = null
     private var autoPromptedProfile = false
@@ -46,9 +50,12 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         ivAvatar = view.findViewById(R.id.ivAvatar)
         tvGuestHint = view.findViewById(R.id.tvGuestHint)
         boxAdmin = view.findViewById(R.id.boxAdmin)
+        btnProfileAuth = view.findViewById(R.id.btnProfileAuth)
+        groupAccount = view.findViewById(R.id.groupAccount)
+        ivQrEntry = view.findViewById(R.id.ivQrEntry)
 
         view.findViewById<View>(R.id.cardHeader).setOnClickListener { openProfileDetail() }
-        view.findViewById<View>(R.id.ivQrEntry).setOnClickListener { openQr() }
+        ivQrEntry.setOnClickListener { openQr() }
         view.findViewById<View>(R.id.rowProfile).setOnClickListener { openProfileDetail() }
         view.findViewById<View>(R.id.rowQr).setOnClickListener { openQr() }
 
@@ -71,6 +78,25 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         view.findViewById<View>(R.id.rowAdmin).setOnClickListener {
             Toast.makeText(ctx, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
         }
+
+        btnProfileAuth.setOnClickListener {
+            if (SessionStore.isLoggedIn(ctx)) confirmLogout() else goLogin()
+        }
+    }
+
+    /** 退出登录二次确认：清本机会话 + 头像缓存，回登录页。 */
+    private fun confirmLogout() {
+        val ctx = requireContext()
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.settings_logout)
+            .setMessage(R.string.settings_logout_confirm)
+            .setNegativeButton(R.string.action_back, null)
+            .setPositiveButton(R.string.settings_logout_ok) { _, _ ->
+                SessionStore.clear(ctx)
+                AvatarLoader.clear()
+                goLogin()
+            }
+            .show()
     }
 
     override fun onResume() {
@@ -89,9 +115,17 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             tvAvatarLetter.visibility = View.VISIBLE
             ivAvatar.visibility = View.GONE
             tvGuestHint.visibility = View.VISIBLE
+            // 游客隐藏需登录入口
+            groupAccount.visibility = View.GONE
+            ivQrEntry.visibility = View.GONE
+            boxAdmin.visibility = View.GONE
+            btnProfileAuth.setText(R.string.profile_login_now)
             return
         }
         tvGuestHint.visibility = View.GONE
+        groupAccount.visibility = View.VISIBLE
+        ivQrEntry.visibility = View.VISIBLE
+        btnProfileAuth.setText(R.string.settings_logout)
 
         SupabaseSocialApi.fetchMyProfile(ctx) { result ->
             if (!isAdded) return@fetchMyProfile

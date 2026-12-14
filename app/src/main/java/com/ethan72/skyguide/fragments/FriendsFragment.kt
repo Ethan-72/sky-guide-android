@@ -9,6 +9,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -43,13 +44,16 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
         boxRequests = view.findViewById(R.id.boxRequests)
         tvRequestsTitle = view.findViewById(R.id.tvRequestsTitle)
 
-        adapter = FriendAdapter { item ->
-            val intent = Intent(requireContext(), ChatActivity::class.java)
-            intent.putExtra(ChatActivity.EXTRA_PEER_ID, item.peerId)
-            intent.putExtra(ChatActivity.EXTRA_PEER_NAME, item.nickname.orEmpty())
-            intent.putExtra(ChatActivity.EXTRA_PEER_SKY, item.skyId.orEmpty())
-            startActivity(intent)
-        }
+        adapter = FriendAdapter(
+            onClick = { item ->
+                val intent = Intent(requireContext(), ChatActivity::class.java)
+                intent.putExtra(ChatActivity.EXTRA_PEER_ID, item.peerId)
+                intent.putExtra(ChatActivity.EXTRA_PEER_NAME, item.nickname.orEmpty())
+                intent.putExtra(ChatActivity.EXTRA_PEER_SKY, item.skyId.orEmpty())
+                startActivity(intent)
+            },
+            onLongClick = { item -> confirmDeleteFriend(item) }
+        )
         val recyclerView = view.findViewById<RecyclerView>(R.id.rvFriends)
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = adapter
@@ -203,6 +207,31 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
                 Toast.makeText(requireContext(), R.string.load_failed_social, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /** 长按好友：二次确认后删除双方好友关系（不可逆）。 */
+    private fun confirmDeleteFriend(item: FriendItem) {
+        val name = item.nickname?.takeIf { it.isNotBlank() }
+            ?: item.skyId?.takeIf { it.isNotBlank() }
+            ?: item.peerId.take(8)
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.friend_delete_title)
+            .setMessage(getString(R.string.friend_delete_confirm, name))
+            .setNegativeButton(R.string.action_back, null)
+            .setPositiveButton(R.string.friend_delete_ok) { _, _ ->
+                SupabaseSocialApi.deleteFriend(requireContext(), item.peerId) { result ->
+                    if (!isAdded) return@deleteFriend
+                    if (result.isSuccess) {
+                        Toast.makeText(requireContext(), R.string.friend_deleted, Toast.LENGTH_SHORT).show()
+                        loadFriends()
+                    } else {
+                        val msg = result.exceptionOrNull()?.message
+                            ?: getString(R.string.load_failed_social)
+                        Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun showEmpty(text: CharSequence) {

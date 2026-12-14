@@ -75,6 +75,11 @@
     <string name="friend_request_sent">申请已发送</string>
     <string name="friend_request_accepted">已添加为好友</string>
     <string name="friend_search_empty">没有找到这个星空 ID</string>
+    <string name="friend_delete_title">删除好友</string>
+    <string name="friend_delete_confirm">确定删除好友「%1$s」吗？双方的好友关系都会被移除，此操作不可恢复。</string>
+    <string name="friend_delete_ok">确认删除</string>
+    <string name="friend_deleted">好友已删除</string>
+    <string name="friend_delete_hint">长按好友可删除</string>
     <string name="chat_title">聊天</string>
     <string name="chat_back">返回</string>
     <string name="chat_send">发送</string>
@@ -132,7 +137,7 @@
     <string name="profile_menu_settings">设置</string>
     <string name="profile_menu_about">关于我们</string>
     <string name="profile_menu_admin">管理员入口</string>
-    <string name="profile_login_now">去登录</string>
+    <string name="profile_login_now">立即登录</string>
     <string name="profile_detail_title">个人资料</string>
     <string name="profile_nickname_label">昵称</string>
     <string name="profile_sky_id_label">光遇 ID</string>

@@ -20,6 +20,7 @@ data class ChatConversation(
     val peerId: String,
     val nickname: String?,
     val skyId: String?,
+    val avatarUrl: String?,
     val lastMessage: String,
     val lastAt: String
 )
@@ -178,6 +179,7 @@ object SupabaseSocialApi {
                         peerId = peer,
                         nickname = null,
                         skyId = null,
+                        avatarUrl = null,
                         lastMessage = o.optString("content"),
                         lastAt = o.optString("created_at")
                     )
@@ -192,7 +194,8 @@ object SupabaseSocialApi {
                     val profile = profiles[row.peerId]
                     conversations += row.copy(
                         nickname = profile?.nickname,
-                        skyId = profile?.skyId
+                        skyId = profile?.skyId,
+                        avatarUrl = profile?.avatarUrl
                     )
                 }
                 Result.success(conversations)
@@ -398,6 +401,30 @@ object SupabaseSocialApi {
                     "PATCH",
                     JSONObject().put("status", "accepted").toString()
                 )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /**
+     * 删除与某人的好友关系：删掉双方任意方向的 friends 记录。
+     * 注意：这是不可逆操作，调用方 UI 必须先二次确认。
+     * 需要 friends 表开启 DELETE 的 RLS 策略（SQL 见交付说明）。
+     */
+    fun deleteFriend(ctx: Context, peerId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val path = "/rest/v1/friends" +
+                    "?or=(and(user_id.eq.$uid,friend_id.eq.$peerId)," +
+                    "and(user_id.eq.$peerId,friend_id.eq.$uid))"
+                val builder = Request.Builder().url(baseUrl() + path).delete()
+                addHeaders(builder, ctx)
+                client.newCall(builder.build()).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw httpError(response.code, text)
+                }
                 Unit
             }
             main.post { callback(result) }

@@ -3,8 +3,10 @@ package com.ethan72.skyguide.fragments
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.ChatConversation
 import com.ethan72.skyguide.R
 
@@ -35,6 +37,7 @@ class ConversationAdapter(
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val tvAvatar: TextView = itemView.findViewById(R.id.tvAvatar)
+        private val ivAvatar: ImageView = itemView.findViewById(R.id.ivAvatar)
         private val tvPeerName: TextView = itemView.findViewById(R.id.tvPeerName)
         private val tvTime: TextView = itemView.findViewById(R.id.tvTime)
         private val tvLastMessage: TextView = itemView.findViewById(R.id.tvLastMessage)
@@ -45,6 +48,17 @@ class ConversationAdapter(
                 ?: item.peerId.take(8)
             tvPeerName.text = name
             tvAvatar.text = name.take(1).uppercase().ifBlank { "?" }
+            val url = item.avatarUrl?.takeIf { it.isNotBlank() }
+            tvAvatar.visibility = View.VISIBLE
+            ivAvatar.setImageDrawable(null)
+            if (url != null) {
+                ivAvatar.visibility = View.VISIBLE
+                AvatarLoader.load(ivAvatar, url) {
+                    tvAvatar.visibility = View.GONE
+                }
+            } else {
+                ivAvatar.visibility = View.GONE
+            }
             tvLastMessage.text = item.lastMessage.ifBlank { "…" }
             tvTime.text = formatTime(item.lastAt)
             itemView.setOnClickListener { onClick(item) }
