@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 
 // Supabase 配置写在 local.properties（已被 .gitignore 排除，不进仓库）
 val localProps = Properties().apply {
@@ -23,8 +23,8 @@ android {
         applicationId = "com.ethan72.skyguide"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1-stage8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
