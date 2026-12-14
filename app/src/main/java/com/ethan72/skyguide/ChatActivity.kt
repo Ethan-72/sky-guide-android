@@ -2,6 +2,7 @@ package com.ethan72.skyguide
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -124,28 +125,68 @@ class ChatActivity : AppCompatActivity() {
         recyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         recyclerView.adapter = adapter
 
-        // QQ 式左滑引用：只监听左滑，达到阈值触发回弹 + 轻震动
-        val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            0, ItemTouchHelper.LEFT
-        ) {
+        // QQ 式左滑引用：只允许左滑，滑动距离钳制在 48~64dp 内，
+        // 达到阈值立刻震动 + 显示引用条，松手由 ItemTouchHelper 平滑回弹归位。
+        val swipeThresholdPx = 56f * resources.displayMetrics.density
+        val swipeMaxPx = 64f * resources.displayMetrics.density
+        var quoteTriggered = false
+
+        val swipeCallback = object : ItemTouchHelper.Callback() {
+            override fun getMovementFlags(
+                recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
+            ): Int = makeMovementFlags(0, ItemTouchHelper.LEFT)
+
             override fun onMove(
-                rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
             ): Boolean = false
 
-            override fun getSwipeThreshold(vh: RecyclerView.ViewHolder): Float = 0.25f
+            // 不使用 ItemTouchHelper 自带的“滑飞即删除”判定，改为自己按像素阈值触发
+            override fun getSwipeThreshold(viewHolder: RecyclerView.ViewHolder): Float = 1f
 
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
-                val pos = vh.bindingAdapterPosition
-                val msg = adapter.messageAt(pos)
-                // 不删除消息，立即回弹让列表恢复原位
-                adapter.notifyItemChanged(pos)
-                if (msg != null && pos != RecyclerView.NO_POSITION) {
-                    beginQuote(msg)
-                    recyclerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                }
+            override fun getSwipeEscapeVelocity(defaultValue: Float): Float = Float.MAX_VALUE
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun onChildDraw(
+                c: Canvas,
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                // 最大不超过控件宽度的 1/5，也绝不超过 64dp，避免整条气泡滑走
+                val maxDx = minOf(swipeMaxPx, recyclerView.width * 0.2f).coerceAtLeast(1f)
+                val clamped = dX.coerceIn(-maxDx, 0f)
+                ItemTouchHelper.Callback.getDefaultUIUtil().onDraw(
+                    c, recyclerView, viewHolder.itemView, clamped, dY, actionState, isCurrentlyActive
+                )
+
+                if (!isCurrentlyActive || actionState != ItemTouchHelper.ACTION_STATE_SWIPE) return
+                val triggerAt = minOf(swipeThresholdPx, maxDx * 0.8f)
+                if (quoteTriggered || clamped > -triggerAt) return
+
+                val pos = viewHolder.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION) return
+                val msg = adapter.messageAt(pos) ?: return
+                quoteTriggered = true
+                viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                beginQuote(msg)
             }
-        })
-        touchHelper.attachToRecyclerView(recyclerView)
+
+            override fun clearView(
+                recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                // 回弹归位：恢复 translationX = 0，绝不把气泡停在滑开状态
+                ItemTouchHelper.Callback.getDefaultUIUtil().clearView(viewHolder.itemView)
+                quoteTriggered = false
+            }
+        }
+        ItemTouchHelper(swipeCallback).attachToRecyclerView(recyclerView)
 
         findViewById<View>(R.id.btnQuoteCancel).setOnClickListener { clearQuote() }
         findViewById<Button>(R.id.btnChatSend).setOnClickListener { send() }
@@ -276,18 +317,18 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** 左滑触发：记录被引用消息并在输入区上方显示预览条。 */
+    /** 左滑触发：记录被引用消息并在输入区上方显示“被引用消息正文”预览。 */
     private fun beginQuote(msg: SocialMessage) {
         quoting = msg
-        val who = if (msg.senderId == myId) getString(R.string.chat_quote_you) else peerNameForQuote()
-        // 摘要按字素簇截断，组合 Emoji / 零宽字符不会被截成半个字符
-        val summary = ChatText.preview(msg.content).orEmpty()
-        tvQuotePreview.text = getString(R.string.chat_quote_prefix, who, summary)
+        // 一对一聊天本来就在和对方说话，不显示“谁说的”，只显示原话
+        val summary = if (msg.messageType == "sticker") {
+            getString(R.string.chat_sticker_content)
+        } else {
+            ChatText.preview(msg.content) ?: getString(R.string.chat_quote_original)
+        }
+        tvQuotePreview.text = summary
         quoteBar.visibility = View.VISIBLE
     }
-
-    private fun peerNameForQuote(): String =
-        findViewById<TextView>(R.id.tvChatTitle).text.toString().ifBlank { peerId.take(8) }
 
     private fun clearQuote() {
         quoting = null

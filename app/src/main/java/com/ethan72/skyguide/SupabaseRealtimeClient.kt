@@ -189,12 +189,12 @@ class SupabaseRealtimeClient(
                     id = row.optString("id"),
                     senderId = row.optString("sender_id"),
                     receiverId = row.optString("receiver_id"),
-                    content = row.optString("content"),
+                    content = SupabaseSocialApi.optContent(row, "content"),
                     createdAt = row.optString("created_at"),
                     replyToId = SupabaseSocialApi.parseLongOrNull(row, "reply_to_id"),
-                    replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() },
-                    messageType = row.optString("message_type").takeIf { it.isNotBlank() } ?: "text",
-                    mediaUrl = row.optString("media_url").takeIf { it.isNotBlank() }
+                    replyPreview = SupabaseSocialApi.optStringOrNull(row, "reply_preview"),
+                    messageType = SupabaseSocialApi.optStringOrNull(row, "message_type") ?: "text",
+                    mediaUrl = SupabaseSocialApi.optStringOrNull(row, "media_url")
                 )
                 if (msg.id.isNotBlank()) main.post { onInsert(msg) }
             }

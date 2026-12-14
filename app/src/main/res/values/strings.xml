@@ -89,6 +89,7 @@
     <string name="chat_quote_cancel">取消</string>
     <string name="chat_quote_prefix">%1$s：%2$s</string>
     <string name="chat_quote_you">我</string>
+    <string name="chat_quote_original">[原消息]</string>
     <!-- 阶段七 模块二 子步骤3：自定义表情/GIF -->
     <string name="chat_sticker_entry">表情</string>
     <string name="chat_sticker_panel_title">我的表情</string>

@@ -56,8 +56,9 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
         holder.tvTime.text = time
         holder.tvTime.visibility = if (time.isEmpty()) View.GONE else View.VISIBLE
 
-        // 引用小框：仅有引用摘要时显示；旧消息/无引用消息正常显示，不崩
-        val preview = item.replyPreview?.takeIf { it.isNotBlank() }
+        // 引用小框：只显示“被引用那条消息的正文”。无引用（reply_to_id 与
+        // reply_preview 都为空的旧消息）必须整块隐藏，绝不能出现 null 空灰框。
+        val preview = quoteSummary(item, holder.itemView.context)
         if (preview.isNullOrBlank()) {
             holder.tvQuote.visibility = View.GONE
             holder.tvQuote.text = ""
@@ -86,6 +87,29 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
     override fun onViewRecycled(holder: Holder) {
         super.onViewRecycled(holder)
         Glide.with(holder.ivSticker).clear(holder.ivSticker)
+    }
+
+    /**
+     * 引用摘要：优先用发送时保存的 reply_preview（就是被引用消息的正文），
+     * 为空则按 reply_to_id 回查当前会话里已加载的原消息，最后才用 [原消息] 兜底。
+     * 返回 null 表示这条消息根本没有引用，调用方应整块隐藏引用框。
+     */
+    private fun quoteSummary(item: SocialMessage, ctx: android.content.Context): String? {
+        val stored = item.replyPreview?.takeIf {
+            it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
+        }
+        if (stored != null) return stored
+
+        // 旧消息/异常数据：reply_preview 为空但确实有 reply_to_id，按 id 查原消息
+        val targetId = item.replyToId ?: return null
+        val original = items.firstOrNull { it.id == targetId.toString() }
+        if (original != null) {
+            if (original.messageType == "sticker") {
+                return ctx.getString(R.string.chat_sticker_content)
+            }
+            ChatText.preview(original.content)?.let { return it }
+        }
+        return ctx.getString(R.string.chat_quote_original)
     }
 
     override fun getItemCount(): Int = items.size

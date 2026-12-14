@@ -468,12 +468,12 @@ object SupabaseSocialApi {
                             id = row.getString("id"),
                             senderId = row.getString("sender_id"),
                             receiverId = row.getString("receiver_id"),
-                            content = row.optString("content"),
+                            content = optContent(row, "content"),
                             createdAt = row.optString("created_at"),
                             replyToId = parseLongOrNull(row, "reply_to_id"),
-                            replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() },
-                            messageType = row.optString("message_type").takeIf { it.isNotBlank() } ?: "text",
-                            mediaUrl = row.optString("media_url").takeIf { it.isNotBlank() }
+                            replyPreview = optStringOrNull(row, "reply_preview"),
+                            messageType = optStringOrNull(row, "message_type") ?: "text",
+                            mediaUrl = optStringOrNull(row, "media_url")
                         )
                     )
                 }
@@ -530,6 +530,27 @@ object SupabaseSocialApi {
         if (row.isNull(key)) return null
         return runCatching { row.getLong(key) }.getOrNull()
     }
+
+    /**
+     * 安全读取可空文本字段。
+     *
+     * Android 的 [JSONObject.optString] 会把 JSON null 转成字符串 "null"，
+     * 直接拿去显示就会出现引用框里的 "null" / "nul" 残字；这里统一归一为 null。
+     * 同时兼容历史上被错误写成字面量 "null" / "undefined" 的脏数据。
+     */
+    fun optStringOrNull(row: JSONObject, key: String): String? {
+        if (row.isNull(key)) return null
+        val value = row.optString(key)
+        if (value.isBlank()) return null
+        if (value.equals("null", ignoreCase = true) || value.equals("undefined", ignoreCase = true)) {
+            return null
+        }
+        return value
+    }
+
+    /** 读取正文：保留原文（含换行/特殊字符），仅把 JSON null 归一为空串。 */
+    fun optContent(row: JSONObject, key: String): String =
+        if (row.isNull(key)) "" else row.optString(key)
 
     // ==================== 个人资料：读取 / 写入 / 光遇 ID 唯一性 ====================
 
