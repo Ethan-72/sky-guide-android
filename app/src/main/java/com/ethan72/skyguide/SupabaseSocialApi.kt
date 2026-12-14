@@ -102,8 +102,8 @@ object SupabaseSocialApi {
     private fun baseUrl(): String = BuildConfig.SUPABASE_URL.trimEnd('/')
 
     /** 只解码 JWT payload（不验签），用于本地判断 sub / exp。 */
-    private fun jwtPayload(token: String): JSONObject? = runCatching {
-        val part = token.split('.').getOrNull(1) ?: return null
+    private fun jwtPayload(token: String?): JSONObject? = runCatching {
+        val part = token?.split('.')?.getOrNull(1) ?: return null
         val json = String(Base64.decode(part, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
         JSONObject(json)
     }.getOrNull()
@@ -122,11 +122,20 @@ object SupabaseSocialApi {
     /**
      * 用 refresh_token 换新 access_token 并落盘。
      * Supabase access token 默认 1 小时过期，之前从不刷新，过期后 Storage 会返回
-     * HTTP 400 + statusCode 403（JWS invalid），表现为“换头像突然上传失败”。
+     * HTTP 400 + statusCode 403（JWS invalid），表现为"换头像突然上传失败"。
+     *
+     * 并发保护：refresh_token 是一次性轮换的，两个请求同时刷新会把彼此顶掉，
+     * 所以这里加锁并二次检查，已有新 token 就直接复用。
      */
-    private fun refreshSession(ctx: Context): String? {
-        val refresh = SessionStore.refreshToken(ctx)?.takeIf { it.isNotBlank() } ?: return null
-        return runCatching {
+    private val refreshLock = Any()
+
+    private fun refreshSession(ctx: Context): String? = synchronized(refreshLock) {
+        // 别的线程可能刚刷完，直接复用，避免拿已轮换的 refresh_token 再刷一次
+        val cached = SessionStore.accessToken(ctx)
+        if (!isTokenExpired(cached)) return@synchronized cached
+
+        val refresh = SessionStore.refreshToken(ctx)?.takeIf { it.isNotBlank() } ?: return@synchronized null
+        return@synchronized runCatching {
             val request = Request.Builder()
                 .url(baseUrl() + "/auth/v1/token?grant_type=refresh_token")
                 .post(JSONObject().put("refresh_token", refresh).toString().toRequestBody(jsonMedia))
@@ -140,13 +149,12 @@ object SupabaseSocialApi {
                 val access = o.optString("access_token").takeIf { it.isNotBlank() } ?: return@use null
                 val newRefresh = o.optString("refresh_token").takeIf { it.isNotBlank() } ?: refresh
                 val user = o.optJSONObject("user")
-                SessionStore.save(
-                    ctx,
-                    user?.optString("email").orEmpty().ifBlank { SessionStore.email(ctx).orEmpty() },
-                    access,
-                    newRefresh,
-                    user?.optString("id").orEmpty()
-                )
+                // 保留旧值兜底：刷新响应里 user 为空时不能把邮箱/UID 写丢
+                val email = user?.optString("email")?.takeIf { it.isNotBlank() }
+                    ?: SessionStore.email(ctx).orEmpty()
+                val uid = user?.optString("id")?.takeIf { it.isNotBlank() }
+                    ?: SessionStore.userId(ctx).orEmpty()
+                SessionStore.save(ctx, email, access, newRefresh, uid)
                 access
             }
         }.getOrNull()
@@ -223,6 +231,20 @@ object SupabaseSocialApi {
             return id
         }
     }
+
+    /**
+     * 当前账号邮箱：优先本地会话，缺失时直接读 access token 的 email claim。
+     * 只做本地解码，不触发网络，可安全在主线程调用。
+     */
+    fun currentEmail(ctx: Context): String? {
+        SessionStore.email(ctx)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val claim = jwtPayload(SessionStore.accessToken(ctx))?.optString("email")
+        return claim?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** 是否为唯一允许改光遇 ID 的管理员账号。 */
+    fun isAdminAccount(ctx: Context): Boolean =
+        currentEmail(ctx)?.equals(ADMIN_EMAIL, ignoreCase = true) == true
 
     /** 批量取资料表用于展示昵称；没有资料行时返回空 Map，调用方自行回退显示 UUID。 */
     private fun fetchProfiles(ctx: Context, ids: Set<String>): Map<String, ProfileRow> {
@@ -738,8 +760,9 @@ object SupabaseSocialApi {
     }
 
     /**
-     * 更新本人资料。[skyId] 为 null 时不发送 sky_id 字段，普通用户因此永远改不了它；
-     * 管理员传入新值时才真正 PATCH，并由数据库触发器兜底校验身份。
+     * 更新本人资料。[skyId] 为 null 时只改昵称；非 null 时走 set_my_sky_id RPC
+     * （security definer：函数内再校验管理员身份、格式与全局唯一），
+     * 不再依赖客户端直接 PATCH + 触发器，避免 RLS/触发器把错误吞成 204。
      */
     private fun saveProfileRow(
         ctx: Context,
@@ -752,41 +775,110 @@ object SupabaseSocialApi {
         val existing = JSONArray(
             get(ctx, "/rest/v1/profiles?select=id&id=eq.${enc(uid)}&limit=1")
         )
-        try {
-            if (existing.length() > 0) {
-                val payload = JSONObject().put("nickname", nickname)
-                if (skyId != null) payload.put("sky_id", skyId)
-                val updated = write(
-                    ctx,
-                    "/rest/v1/profiles?id=eq.${enc(uid)}",
-                    "PATCH",
-                    payload.toString(),
-                    "return=representation"
-                )
-                // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
-                if (JSONArray(updated).length() == 0) {
-                    throw IllegalStateException("资料未写入：数据库行级策略拒绝了本次更新")
-                }
-            } else {
-                val payload = JSONObject()
-                    .put("id", uid)
-                    .put("nickname", nickname)
-                if (skyId != null) payload.put("sky_id", skyId)
-                write(
-                    ctx,
-                    "/rest/v1/profiles",
-                    "POST",
-                    payload.toString(),
-                    "return=minimal"
-                )
+        if (existing.length() > 0) {
+            val updated = write(
+                ctx,
+                "/rest/v1/profiles?id=eq.${enc(uid)}",
+                "PATCH",
+                JSONObject().put("nickname", nickname).toString(),
+                "return=representation"
+            )
+            // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
+            if (JSONArray(updated).length() == 0) {
+                throw IllegalStateException("资料未写入：数据库行级策略拒绝了本次更新")
             }
-        } catch (e: IllegalStateException) {
-            val msg = e.message.orEmpty()
-            if (msg.contains("SKY_ID_IMMUTABLE", ignoreCase = true)) throw SkyIdImmutableException()
-            if (isUniqueViolation(msg)) throw SkyIdTakenException()
-            throw e
+            val savedSky = if (skyId != null) setSkyIdViaRpc(ctx, skyId) else existingSkyId(ctx, uid)
+            return ProfileHit(uid, nickname, savedSky, null)
         }
-        return ProfileHit(uid, nickname, skyId ?: existingSkyId(ctx, uid), null)
+
+        // 建行：INSERT 策略允许本人写入初始 sky_id（注册时随 metadata 带入），
+        // 更新已存在的光遇 ID 才必须走管理员 RPC。
+        val payload = JSONObject().put("id", uid).put("nickname", nickname)
+        if (skyId != null) payload.put("sky_id", skyId)
+        val created = write(ctx, "/rest/v1/profiles", "POST", payload.toString(), "return=representation")
+        val createdRows = runCatching { JSONArray(created) }.getOrElse { JSONArray() }
+        if (createdRows.length() == 0) {
+            throw IllegalStateException("资料创建失败：数据库行级策略拒绝了本次写入")
+        }
+        return ProfileHit(
+            uid,
+            nickname,
+            optStringOrNull(createdRows.getJSONObject(0), "sky_id"),
+            null
+        )
+    }
+
+    /**
+     * 调用 set_my_sky_id RPC 写入光遇 ID。
+     *
+     * 数据库返回的错误码要在这里翻译成用户能看懂的异常，而不是一律当权限错误：
+     * SKY_ID_TAKEN / SKY_ID_ADMIN_ONLY / SKY_ID_INVALID / SKY_ID_EMPTY。
+     * RPC 未部署（404/PGRST202）时回退到 PATCH + 行数校验，保证旧环境仍可用。
+     */
+    private fun setSkyIdViaRpc(ctx: Context, skyId: String): String {
+        val body = JSONObject().put("p_sky_id", skyId).toString()
+        var token = accessTokenOrRefresh(ctx) ?: throw IllegalStateException("登录已过期，请重新登录")
+        var result = rpcOnce(body, token)
+        if (result.first == 401) {
+            val fresh = refreshSession(ctx)
+            if (fresh != null) {
+                token = fresh
+                result = rpcOnce(body, fresh)
+            }
+        }
+        val raw = result.second
+        if (result.first in 200..299) {
+            val row = runCatching { JSONObject(raw) }.getOrNull()
+            val saved = row?.let { optStringOrNull(it, "sky_id") }
+            if (saved == null) throw IllegalStateException("光遇ID未写入数据库")
+            return saved
+        }
+        val message = runCatching { JSONObject(raw).optString("message") }.getOrDefault("")
+        when {
+            message.contains("SKY_ID_TAKEN", true) -> throw SkyIdTakenException()
+            message.contains("SKY_ID_ADMIN_ONLY", true) -> throw SkyIdImmutableException()
+            message.contains("SKY_ID_INVALID", true) -> throw IllegalArgumentException("光遇ID格式不正确")
+            message.contains("SKY_ID_EMPTY", true) -> throw IllegalArgumentException("光遇ID不能为空")
+            message.contains("AUTH_REQUIRED", true) -> throw IllegalStateException("登录已过期，请重新登录")
+            message.contains("PROFILE_NOT_FOUND", true) -> throw IllegalStateException("资料不存在，请先保存昵称")
+            isUniqueViolation(raw) -> throw SkyIdTakenException()
+        }
+        // 旧环境没有该 RPC：回退到直接 PATCH，仍然校验返回行
+        if (result.first == 404 || raw.contains("PGRST202")) {
+            return patchSkyIdFallback(ctx, skyId)
+        }
+        throw IllegalStateException("设置光遇ID失败：${raw.take(200)}")
+    }
+
+    private fun rpcOnce(body: String, token: String): Pair<Int, String> {
+        val request = Request.Builder()
+            .url(baseUrl() + "/rest/v1/rpc/set_my_sky_id")
+            .post(body.toRequestBody(jsonMedia))
+            .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Accept", "application/json")
+            .addHeader("Content-Type", "application/json")
+            .build()
+        client.newCall(request).execute().use { response ->
+            return response.code to response.body?.string().orEmpty()
+        }
+    }
+
+    /** 兼容未部署 RPC 的旧库：PATCH sky_id 并校验 representation 里真的有新值。 */
+    private fun patchSkyIdFallback(ctx: Context, skyId: String): String {
+        val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+        val updated = write(
+            ctx,
+            "/rest/v1/profiles?id=eq.${enc(uid)}",
+            "PATCH",
+            JSONObject().put("sky_id", skyId).toString(),
+            "return=representation"
+        )
+        val arr = runCatching { JSONArray(updated) }.getOrElse { JSONArray() }
+        if (arr.length() == 0) throw SkyIdImmutableException()
+        val saved = optStringOrNull(arr.getJSONObject(0), "sky_id")
+        if (saved != skyId) throw IllegalStateException("光遇ID未写入数据库")
+        return saved
     }
 
     private fun existingSkyId(ctx: Context, uid: String): String? = runCatching {
@@ -844,6 +936,11 @@ object SupabaseSocialApi {
                 // 先保证 token 有效（过期会被 Storage 判成 403/JWS invalid）
                 var token = accessTokenOrRefresh(ctx)
                     ?: throw IllegalStateException("登录已过期，请重新登录")
+                // 必须是登录用户 token：用 anon key 冒充会让 auth.uid() 为空，写入被 RLS 拒绝成 403
+                val role = jwtPayload(token)?.optString("role").orEmpty()
+                if (role != "authenticated") {
+                    throw IllegalStateException("登录状态异常，请退出后重新登录")
+                }
                 // 目录必须来自 token 的 sub，确保与 auth.uid() 完全一致
                 val uid = jwtSubject(token) ?: currentUserId(ctx)
                     ?: throw IllegalStateException("无法确定当前账号")
@@ -869,7 +966,7 @@ object SupabaseSocialApi {
                     }
                 }
                 if (upload.first !in 200..299) {
-                    throw IllegalStateException("上传失败 ${storageErrorText(upload.first, upload.second)}")
+                    throw IllegalStateException(storageErrorText(upload.first, upload.second))
                 }
 
                 val publicUrl = "${baseUrl()}/storage/v1/object/public/avatars/$objectPath"
@@ -881,8 +978,13 @@ object SupabaseSocialApi {
                     prefer = "return=representation"
                 )
                 // RLS 静默拦截时 PostgREST 照样返回 204/空数组，必须校验真的写进去了
-                if (JSONArray(updated).length() == 0) {
+                val rows = runCatching { JSONArray(updated) }.getOrElse { JSONArray() }
+                if (rows.length() == 0) {
                     throw IllegalStateException("头像已上传，但资料表未更新（profiles 更新策略或 grant 缺失）")
+                }
+                val saved = optStringOrNull(rows.getJSONObject(0), "avatar_url")
+                if (saved != publicUrl) {
+                    throw IllegalStateException("头像已上传，但资料表返回的地址不一致")
                 }
                 publicUrl
             }
@@ -902,6 +1004,7 @@ object SupabaseSocialApi {
             .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
             .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
             .addHeader("Authorization", "Bearer $token")
+            .addHeader("x-upsert", "false")
             .addHeader("Cache-Control", "no-cache")
         client.newCall(builder.build()).execute().use { response ->
             return response.code to response.body?.string().orEmpty()
@@ -1144,5 +1247,8 @@ object SupabaseSocialApi {
             if (callback != null) main.post { callback(result) }
         }
     }
+
+    /** 唯一允许修改光遇 ID 的管理员账号；数据库 set_my_sky_id 内有同一份白名单。 */
+    private const val ADMIN_EMAIL = "root@sky.com"
 }
 

@@ -1,21 +1,25 @@
 package com.ethan72.skyguide.fragments
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import com.ethan72.skyguide.AvatarCropActivity
 import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.LoginActivity
 import com.ethan72.skyguide.MessageNotifier
@@ -26,6 +30,7 @@ import com.ethan72.skyguide.R
 import com.ethan72.skyguide.SessionStore
 import com.ethan72.skyguide.SettingsActivity
 import com.ethan72.skyguide.SupabaseSocialApi
+import java.io.File
 
 /**
  * 「我」Tab：1:1 仿微信结构。
@@ -50,16 +55,30 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private var selfProfile: ProfileHit? = null
     private var autoPromptedProfile = false
 
-    // 点头像换图：先申请相册权限，同意后才打开系统相册
-    private val pickAvatar: ActivityResultLauncher<String> =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) uploadAvatar(uri)
+    // 点头像换图：系统相册选图 → 1:1 裁剪 → 压缩后上传；不再走文档选择器
+    private val pickAvatar: ActivityResultLauncher<PickVisualMediaRequest> =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) startCrop(uri)
+        }
+
+    private val cropAvatar: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            val path = result.data?.getStringExtra(AvatarCropActivity.EXTRA_RESULT_PATH) ?: return@registerForActivityResult
+            uploadAvatar(File(path))
+        }
+
+    /** 低版本走系统图库 ACTION_PICK，避免落到文档选择器。 */
+    private val legacyPickAvatar: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            result.data?.data?.let { startCrop(it) }
         }
 
     private val requestAvatarPermission: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
-                pickAvatar.launch("image/*")
+                openGallery()
             } else {
                 Toast.makeText(
                     requireContext(), R.string.avatar_permission_denied, Toast.LENGTH_LONG
@@ -99,9 +118,8 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
                 .show()
         }
 
-        // 管理员入口：只认登录邮箱，端上不做任何密码校验
-        val email = SessionStore.email(ctx).orEmpty()
-        val isAdmin = email.isNotBlank() && email.equals(ADMIN_EMAIL, ignoreCase = true)
+        // 管理员入口：邮箱来自本地会话，缺失时回退到 token 里的 email
+        val isAdmin = SupabaseSocialApi.isAdminAccount(ctx)
         boxAdmin.visibility = if (isAdmin) View.VISIBLE else View.GONE
         view.findViewById<View>(R.id.rowAdmin).setOnClickListener {
             Toast.makeText(ctx, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
@@ -135,7 +153,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
     private fun loadProfile() {
         val ctx = requireContext()
-        val loggedIn = SessionStore.isLoggedIn(ctx) && !SessionStore.email(ctx).isNullOrBlank()
+        val loggedIn = SessionStore.isLoggedIn(ctx)
         if (!loggedIn) {
             selfProfile = null
             tvNickname.text = getString(R.string.profile_guest_name)
@@ -159,6 +177,10 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         SupabaseSocialApi.fetchMyProfile(ctx) { result ->
             if (!isAdded) return@fetchMyProfile
             val hit = result.getOrNull()
+            if (hit == null && result.isFailure) {
+                // 读取失败时保留上一次渲染结果，不能把已保存的 ID 显示成「未设置」
+                return@fetchMyProfile
+            }
             selfProfile = hit
             renderProfile(hit)
 
@@ -174,7 +196,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private fun renderProfile(hit: ProfileHit?) {
         val ctx = requireContext()
         val nickname = hit?.nickname?.takeIf { it.isNotBlank() }
-            ?: SessionStore.email(ctx)?.substringBefore('@')
+            ?: SupabaseSocialApi.currentEmail(ctx)?.substringBefore('@')
             ?: getString(R.string.profile_guest_name)
         val skyId = hit?.skyId?.takeIf { it.isNotBlank() }
 
@@ -204,40 +226,63 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
-    /** 头像点击：游客引导登录；登录态每次都主动检查权限，拒绝时不打开相册。 */
+    /**
+     * 头像点击：
+     * - Android 13+ 直接打开系统 Photo Picker（按次授权，不需要相册权限，体验就是原生相册）；
+     * - 低版本仍走动态权限，拒绝只 Toast，不打开选择器。
+     */
     private fun pickAvatarWithPermission() {
         val ctx = requireContext()
         if (!SessionStore.isLoggedIn(ctx)) {
             goLogin()
             return
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            openGallery()
+            return
+        }
         val perm = avatarPermission()
         if (ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED) {
-            pickAvatar.launch("image/*")
+            openGallery()
         } else {
             requestAvatarPermission.launch(perm)
         }
     }
 
-    /** 上传选中图片到 avatars 桶并回写 profiles.avatar_url。 */
-    private fun uploadAvatar(uri: Uri) {
+    /** 系统图库入口：13+ 用 Photo Picker（原生相册），低版本用 ACTION_PICK。 */
+    private fun openGallery() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            legacyPickAvatar.launch(
+                Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+            )
+        }
+    }
+
+    private fun startCrop(uri: Uri) {
+        cropAvatar.launch(
+            Intent(requireContext(), AvatarCropActivity::class.java).setData(uri)
+        )
+    }
+
+    /** 上传裁剪后的 JPEG（512×512），上传成功才刷新头像缓存。 */
+    private fun uploadAvatar(file: File) {
         val ctx = requireContext()
-        val bytes = runCatching {
-            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
+        val bytes = runCatching { file.readBytes() }.getOrNull()
+        file.delete()
         if (bytes == null || bytes.isEmpty()) {
             Toast.makeText(ctx, R.string.avatar_pick_failed, Toast.LENGTH_LONG).show()
             return
         }
-        val ext = ctx.contentResolver.getType(uri)?.substringAfter('/', "jpg") ?: "jpg"
         Toast.makeText(ctx, R.string.avatar_uploading, Toast.LENGTH_SHORT).show()
-        SupabaseSocialApi.uploadAvatar(ctx, bytes, ext) { result ->
+        SupabaseSocialApi.uploadAvatar(ctx, bytes, "jpg") { result ->
             if (!isAdded) return@uploadAvatar
             val url = result.getOrNull()
             if (url == null) {
                 val detail = result.exceptionOrNull()?.message.orEmpty()
                 Toast.makeText(
-                    ctx, getString(R.string.profile_save_failed_detail, detail), Toast.LENGTH_LONG
+                    ctx, getString(R.string.avatar_upload_failed_detail, detail), Toast.LENGTH_LONG
                 ).show()
                 return@uploadAvatar
             }
