@@ -63,6 +63,15 @@
                 android:textColor="@color/text_tertiary"
                 android:textSize="12sp" />
 
+            <View
+                android:id="@+id/vUnread"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_unread_dot"
+                android:contentDescription="@string/conversation_unread"
+                android:visibility="gone" />
+
         </LinearLayout>
 
         <TextView

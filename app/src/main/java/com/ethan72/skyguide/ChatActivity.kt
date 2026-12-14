@@ -56,6 +56,9 @@ class ChatActivity : AppCompatActivity() {
     /** 当前被引用回复的消息；null 表示普通发送。 */
     private var quoting: SocialMessage? = null
 
+    /** 已不是好友：禁止发送文本与表情，历史消息仍可看。 */
+    private var friendBlocked = false
+
     /** 表情列表是否已加载过（会话内只拉一次，添加/删除后手动刷新）。 */
     private var stickersLoaded = false
 
@@ -225,6 +228,7 @@ class ChatActivity : AppCompatActivity() {
 
         // 首屏历史一次性拉取，之后完全交给 Realtime 推送
         reload(true)
+        verifyFriendship()
     }
 
     override fun onResume() {
@@ -307,6 +311,7 @@ class ChatActivity : AppCompatActivity() {
         val atBottom = isNearBottom()
         val inserted = adapter.append(msg)
         if (!inserted) return
+        ReadMarks.mark(this, peerId, msg.createdAt)
 
         emptyView.visibility = View.GONE
         // 自己发的、或本来就在底部时，跟随滚动；翻历史时不打断
@@ -323,6 +328,23 @@ class ChatActivity : AppCompatActivity() {
 
     // ==================== 历史与发送 ====================
 
+    /**
+     * 校验与对端是否仍是好友：一方删除后双向关系即消失，此时禁止继续发送，
+     * 但保留历史消息可读。查询失败时放行，避免网络抖动把正常聊天锁死。
+     */
+    private fun verifyFriendship() {
+        SupabaseSocialApi.isAcceptedFriend(this, peerId) { result ->
+            if (isFinishing || isDestroyed) return@isAcceptedFriend
+            val ok = result.getOrNull() ?: return@isAcceptedFriend
+            if (ok) return@isAcceptedFriend
+            friendBlocked = true
+            input.isEnabled = false
+            input.hint = getString(R.string.chat_not_friend_hint)
+            findViewById<Button>(R.id.btnChatSend).isEnabled = false
+            Toast.makeText(this, R.string.chat_not_friend, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun reload(scrollToBottom: Boolean) {
         SupabaseSocialApi.fetchMessages(this, peerId) { result ->
             if (isFinishing) return@fetchMessages
@@ -332,6 +354,7 @@ class ChatActivity : AppCompatActivity() {
                 return@fetchMessages
             }
             val changed = adapter.submit(list)
+            ReadMarks.mark(this, peerId, list.lastOrNull()?.createdAt)
             emptyView.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
             if (list.isNotEmpty() && (changed || scrollToBottom)) {
                 recyclerView.scrollToPosition(list.size - 1)
@@ -361,6 +384,10 @@ class ChatActivity : AppCompatActivity() {
         // 正文原样发送：不 trim、不过滤特殊字符；换行、零宽字符、组合 Emoji 全部保留
         val text = input.text.toString()
         if (text.isEmpty()) return
+        if (friendBlocked) {
+            Toast.makeText(this, R.string.chat_not_friend, Toast.LENGTH_SHORT).show()
+            return
+        }
         val quoted = quoting
         val replyToId = quoted?.id?.toLongOrNull()
         // 引用表情时摘要固定写 [表情]：对方端本地没有这条消息，靠 id 回查不到，
@@ -503,6 +530,10 @@ class ChatActivity : AppCompatActivity() {
 
     /** 点表情直接发送：message_type=sticker + media_url，content 用 [表情] 占位（兼容引用摘要）。 */
     private fun sendSticker(url: String) {
+        if (friendBlocked) {
+            Toast.makeText(this, R.string.chat_not_friend, Toast.LENGTH_SHORT).show()
+            return
+        }
         val quoted = quoting
         val replyToId = quoted?.id?.toLongOrNull()
         // 引用 sticker 时摘要显示 [表情]，不崩

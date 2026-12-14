@@ -1,5 +1,7 @@
 package com.ethan72.skyguide.fragments
 
+import com.ethan72.skyguide.ReadMarks
+
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -47,6 +49,7 @@ class ConversationAdapter(
         private val tvPeerName: TextView = itemView.findViewById(R.id.tvPeerName)
         private val tvTime: TextView = itemView.findViewById(R.id.tvTime)
         private val tvLastMessage: TextView = itemView.findViewById(R.id.tvLastMessage)
+        private val vUnread: View = itemView.findViewById(R.id.vUnread)
 
         fun bind(item: ChatConversation) {
             val name = item.nickname?.takeIf { it.isNotBlank() }
@@ -69,6 +72,11 @@ class ConversationAdapter(
             // 正文/库里数据不受影响；纯零宽或纯换行消息在这里统一显示占位，不留看不见的空白行
             tvLastMessage.text = ChatText.preview(item.lastMessage, PREVIEW_LIMIT) ?: "…"
             tvTime.text = formatTime(item.lastAt)
+            vUnread.visibility = if (ReadMarks.isUnread(itemView.context, item.peerId, item.lastAt)) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
             itemView.setOnClickListener { onClick(item) }
         }
     }

@@ -18,6 +18,9 @@ class SplashActivity : AppCompatActivity() {
     private companion object {
         /** 总停留时长，动画结束后不再额外等待。 */
         const val HOLD_MS = 2000L
+
+        /** 开屏最长停留：异常时也不超过 5 秒。 */
+        const val TIMEOUT_MS = 5000L
         const val LOGO_RISE_DP = 120f
         const val LOGO_DURATION_MS = 720L
         const val TITLE_DURATION_MS = 520L
@@ -97,6 +100,8 @@ class SplashActivity : AppCompatActivity() {
         running += glowSet
 
         logoHandler.postDelayed({ goNext() }, HOLD_MS)
+        // 兜底：动画回调异常或系统卡顿时，最长 5 秒也必进主界面
+        logoHandler.postDelayed({ goNext() }, TIMEOUT_MS)
     }
 
     /** 首次启动标记存本地：卸载重装或清数据后会重新播一次。 */
@@ -123,8 +128,12 @@ class SplashActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /** 是否已跳转：动画结束、返回键、超时兜底三条路径只允许跳一次。 */
+    private var navigated = false
+
     private fun goNext() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || navigated) return
+        navigated = true
         val target = if (SessionStore.isLoggedIn(this)) {
             MainActivity::class.java
         } else {

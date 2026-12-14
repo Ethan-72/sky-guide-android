@@ -235,4 +235,7 @@
     <string name="permission_denied_settings">权限被永久拒绝，请到系统设置中开启</string>
     <string name="scan_prompt">将二维码放入框内，即可自动扫描</string>
     <string name="scan_confirm_message">昵称：%1$s\n光遇 ID：%2$s</string>
+    <string name="chat_not_friend">你们已不是好友，请重新添加后再聊天</string>
+    <string name="chat_not_friend_hint">已不是好友，无法发送消息</string>
+    <string name="conversation_unread">未读</string>
 </resources>

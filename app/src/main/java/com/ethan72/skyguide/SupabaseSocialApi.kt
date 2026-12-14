@@ -562,6 +562,20 @@ object SupabaseSocialApi {
         }
     }
 
+    /** 判断对方是否仍是当前用户的 accepted 好友；非好友时聊天页禁用发送。 */
+    fun isAcceptedFriend(ctx: Context, peerId: String, callback: (Result<Boolean>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val path = "/rest/v1/friends?select=id&status=eq.accepted" +
+                    "&or=(and(user_id.eq.$uid,friend_id.eq.$peerId)," +
+                    "and(user_id.eq.$peerId,friend_id.eq.$uid))&limit=1"
+                JSONArray(get(ctx, path)).length() > 0
+            }
+            main.post { callback(result) }
+        }
+    }
+
     /** 拉取我和某人的历史消息，按时间升序。 */
     fun fetchMessages(ctx: Context, peerId: String, callback: (Result<List<SocialMessage>>) -> Unit) {
         executor.execute {
