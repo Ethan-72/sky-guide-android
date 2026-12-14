@@ -8,12 +8,18 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.ChatConversation
+import com.ethan72.skyguide.ChatText
 import com.ethan72.skyguide.R
 
 /** 消息 Tab 的会话列表适配器：一行 = 一个聊天对象。 */
 class ConversationAdapter(
     private val onClick: (ChatConversation) -> Unit
 ) : RecyclerView.Adapter<ConversationAdapter.ViewHolder>() {
+
+    private companion object {
+        /** 会话列表一行的摘要长度上限（字素簇），超长消息不再整条绑定到 TextView。 */
+        const val PREVIEW_LIMIT = 60
+    }
 
     private val items = mutableListOf<ChatConversation>()
 
@@ -47,7 +53,7 @@ class ConversationAdapter(
                 ?: item.skyId?.takeIf { it.isNotBlank() }
                 ?: item.peerId.take(8)
             tvPeerName.text = name
-            tvAvatar.text = name.take(1).uppercase().ifBlank { "?" }
+            tvAvatar.text = ChatText.firstGrapheme(name)
             val url = item.avatarUrl?.takeIf { it.isNotBlank() }
             tvAvatar.visibility = View.VISIBLE
             ivAvatar.setImageDrawable(null)
@@ -59,10 +65,9 @@ class ConversationAdapter(
             } else {
                 ivAvatar.visibility = View.GONE
             }
-            // 会话列表只把换行换成空格，绝不 trim/清洗正文，避免零宽字符或纯换行消息被当成空消息
-            tvLastMessage.text = item.lastMessage.let {
-                if (it.isEmpty()) "…" else it.replace('\r', ' ').replace('\n', ' ')
-            }
+            // 列表只做展示层摘要：压成单行、按字素簇安全截断，避免超长正文整条绑定到 TextView
+            // 正文/库里数据不受影响；纯零宽或纯换行消息在这里统一显示占位，不留看不见的空白行
+            tvLastMessage.text = ChatText.preview(item.lastMessage, PREVIEW_LIMIT) ?: "…"
             tvTime.text = formatTime(item.lastAt)
             itemView.setOnClickListener { onClick(item) }
         }

@@ -377,7 +377,15 @@ class ChatActivity : AppCompatActivity() {
                 // 失败回滚文本与引用状态，避免丢失用户输入
                 input.setText(text)
                 if (quoted != null) beginQuote(quoted)
-                Toast.makeText(this, R.string.load_failed_social, Toast.LENGTH_SHORT).show()
+                // 把服务端/网络返回的真实原因带出来（超长、编码、权限都能定位），
+                // 比统一报“加载失败”更便于排查特殊字符/长文本类问题
+                val detail = result.exceptionOrNull()?.message.orEmpty()
+                val tip = if (detail.isBlank()) {
+                    getString(R.string.load_failed_social)
+                } else {
+                    getString(R.string.chat_send_failed_detail, ChatText.snippet(detail, 160))
+                }
+                Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
             }
         }
     }

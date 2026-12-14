@@ -117,7 +117,7 @@ class ProfileDetailActivity : AppCompatActivity() {
         tvSkyIdNote.setText(
             if (admin) R.string.profile_sky_id_admin_hint else R.string.profile_sky_id_immutable
         )
-        tvAvatarLetter.text = nickname.take(1).uppercase().ifBlank { "?" }
+        tvAvatarLetter.text = ChatText.firstGrapheme(nickname, "?")
 
         val url = hit?.avatarUrl?.takeIf { it.isNotBlank() }
         if (url != null) {

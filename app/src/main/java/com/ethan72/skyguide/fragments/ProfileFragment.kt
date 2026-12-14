@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.AvatarCropActivity
 import com.ethan72.skyguide.AvatarLoader
+import com.ethan72.skyguide.ChatText
 import com.ethan72.skyguide.LoginActivity
 import com.ethan72.skyguide.MessageNotifier
 import com.ethan72.skyguide.ProfileDetailActivity
@@ -206,7 +207,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         } else {
             getString(R.string.profile_no_sky_id)
         }
-        tvAvatarLetter.text = nickname.take(1).uppercase()
+        tvAvatarLetter.text = ChatText.firstGrapheme(nickname)
 
         val url = hit?.avatarUrl?.takeIf { it.isNotBlank() }
         if (url != null) {

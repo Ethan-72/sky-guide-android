@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.ethan72.skyguide.ChatText
 import com.ethan72.skyguide.FriendItem
 import com.ethan72.skyguide.R
 
@@ -46,7 +47,7 @@ class FriendAdapter(
                 ?: item.skyId?.takeIf { it.isNotBlank() }
                 ?: item.peerId.take(8)
             tvFriendName.text = name
-            tvAvatar.text = name.take(1).uppercase().ifBlank { "?" }
+            tvAvatar.text = ChatText.firstGrapheme(name)
             tvSkyId.text = if (item.skyId.isNullOrBlank()) {
                 itemView.context.getString(R.string.friend_sky_id_empty)
             } else {

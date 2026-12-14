@@ -14,6 +14,7 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ethan72.skyguide.ChatActivity
+import com.ethan72.skyguide.ChatText
 import com.ethan72.skyguide.FriendItem
 import com.ethan72.skyguide.FriendRequest
 import com.ethan72.skyguide.R
@@ -128,7 +129,7 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
             val name = request.nickname?.takeIf { it.isNotBlank() }
                 ?: request.skyId?.takeIf { it.isNotBlank() }
                 ?: request.fromId.take(8)
-            row.findViewById<TextView>(R.id.tvAvatar).text = name.take(1).uppercase()
+            row.findViewById<TextView>(R.id.tvAvatar).text = ChatText.firstGrapheme(name)
             row.findViewById<TextView>(R.id.tvRequestName).text = name
             row.findViewById<TextView>(R.id.tvRequestSkyId).text = if (request.skyId.isNullOrBlank()) {
                 getString(R.string.friend_sky_id_empty)
@@ -177,7 +178,7 @@ class FriendsFragment : Fragment(R.layout.fragment_friends) {
             val name = hit.nickname?.takeIf { it.isNotBlank() }
                 ?: hit.skyId?.takeIf { it.isNotBlank() }
                 ?: hit.id.take(8)
-            rootView.findViewById<TextView>(R.id.tvResultAvatar).text = name.take(1).uppercase()
+            rootView.findViewById<TextView>(R.id.tvResultAvatar).text = ChatText.firstGrapheme(name)
             rootView.findViewById<TextView>(R.id.tvResultName).text = name
             rootView.findViewById<TextView>(R.id.tvResultSkyId).text = if (hit.skyId.isNullOrBlank()) {
                 getString(R.string.friend_sky_id_empty)
