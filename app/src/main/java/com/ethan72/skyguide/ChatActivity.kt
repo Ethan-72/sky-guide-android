@@ -3,12 +3,15 @@ package com.ethan72.skyguide
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -31,6 +34,11 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var emptyView: TextView
     private lateinit var input: EditText
+    private lateinit var quoteBar: LinearLayout
+    private lateinit var tvQuotePreview: TextView
+
+    /** 当前被引用回复的消息；null 表示普通发送。 */
+    private var quoting: SocialMessage? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var realtime: SupabaseRealtimeClient? = null
@@ -63,6 +71,8 @@ class ChatActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.rvMessages)
         emptyView = findViewById(R.id.tvEmptyChat)
         input = findViewById(R.id.etChatInput)
+        quoteBar = findViewById(R.id.quoteBar)
+        tvQuotePreview = findViewById(R.id.tvQuotePreview)
 
         findViewById<TextView>(R.id.tvChatTitle).text =
             peerName.ifBlank { peerSky.ifBlank { peerId.take(8) } }
@@ -79,6 +89,30 @@ class ChatActivity : AppCompatActivity() {
         recyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         recyclerView.adapter = adapter
 
+        // QQ 式左滑引用：只监听左滑，达到阈值触发回弹 + 轻震动
+        val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            0, ItemTouchHelper.LEFT
+        ) {
+            override fun onMove(
+                rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder
+            ): Boolean = false
+
+            override fun getSwipeThreshold(vh: RecyclerView.ViewHolder): Float = 0.25f
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val pos = vh.bindingAdapterPosition
+                val msg = adapter.messageAt(pos)
+                // 不删除消息，立即回弹让列表恢复原位
+                adapter.notifyItemChanged(pos)
+                if (msg != null && pos != RecyclerView.NO_POSITION) {
+                    beginQuote(msg)
+                    recyclerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+        })
+        touchHelper.attachToRecyclerView(recyclerView)
+
+        findViewById<View>(R.id.btnQuoteCancel).setOnClickListener { clearQuote() }
         findViewById<Button>(R.id.btnChatSend).setOnClickListener { send() }
 
         // 首屏历史一次性拉取，之后完全交给 Realtime 推送
@@ -197,17 +231,43 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** 左滑触发：记录被引用消息并在输入区上方显示预览条。 */
+    private fun beginQuote(msg: SocialMessage) {
+        quoting = msg
+        val who = if (msg.senderId == myId) getString(R.string.chat_quote_you) else peerNameForQuote()
+        val summary = msg.content.trim().replace('\n', ' ').let {
+            if (it.length > 60) it.take(60) + "…" else it
+        }
+        tvQuotePreview.text = getString(R.string.chat_quote_prefix, who, summary)
+        quoteBar.visibility = View.VISIBLE
+    }
+
+    private fun peerNameForQuote(): String =
+        findViewById<TextView>(R.id.tvChatTitle).text.toString().ifBlank { peerId.take(8) }
+
+    private fun clearQuote() {
+        quoting = null
+        quoteBar.visibility = View.GONE
+    }
+
     private fun send() {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
+        val quoted = quoting
+        val replyToId = quoted?.id?.toLongOrNull()
+        val replyPreview = quoted?.content?.trim()?.replace('\n', ' ')
+            ?.let { if (it.length > 60) it.take(60) + "…" else it }
         input.setText("")
-        SupabaseSocialApi.sendMessage(this, peerId, text) { result ->
+        clearQuote()
+        SupabaseSocialApi.sendMessage(this, peerId, text, replyToId, replyPreview) { result ->
             if (isFinishing) return@sendMessage
             if (result.isSuccess) {
                 // 发完立刻刷新一次，保证本端即时可见；对方端由 Realtime 推送
                 reload(true)
             } else {
+                // 失败回滚文本与引用状态，避免丢失用户输入
                 input.setText(text)
+                if (quoted != null) beginQuote(quoted)
                 Toast.makeText(this, R.string.load_failed_social, Toast.LENGTH_SHORT).show()
             }
         }

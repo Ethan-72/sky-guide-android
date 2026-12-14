@@ -63,7 +63,11 @@ data class SocialMessage(
     val senderId: String,
     val receiverId: String,
     val content: String,
-    val createdAt: String
+    val createdAt: String,
+    /** 被引用消息的 id（chat_messages.id 为 bigint），无引用时为 null。 */
+    val replyToId: Long? = null,
+    /** 被引用消息的文本摘要，无引用时为 null。 */
+    val replyPreview: String? = null
 )
 
 object SupabaseSocialApi {
@@ -440,7 +444,7 @@ object SupabaseSocialApi {
                     "and(sender_id.eq.$peerId,receiver_id.eq.$uid))"
                 val body = get(
                     ctx,
-                    "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at&" +
+                    "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at,reply_to_id,reply_preview&" +
                         "$filter&order=created_at.asc&limit=300"
                 )
                 val arr = JSONArray(body)
@@ -453,7 +457,9 @@ object SupabaseSocialApi {
                             senderId = row.getString("sender_id"),
                             receiverId = row.getString("receiver_id"),
                             content = row.optString("content"),
-                            createdAt = row.optString("created_at")
+                            createdAt = row.optString("created_at"),
+                            replyToId = parseLongOrNull(row, "reply_to_id"),
+                            replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() }
                         )
                     )
                 }
@@ -463,31 +469,42 @@ object SupabaseSocialApi {
         }
     }
 
-    /** 发送一条聊天消息。 */
+    /** 发送一条聊天消息。携带 replyToId/replyPreview 时即为引用回复。 */
     fun sendMessage(
         ctx: Context,
         peerId: String,
         content: String,
+        replyToId: Long? = null,
+        replyPreview: String? = null,
         callback: (Result<Unit>) -> Unit
     ) {
         executor.execute {
             val result = runCatching {
                 val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val payload = JSONObject()
+                    .put("sender_id", uid)
+                    .put("receiver_id", peerId)
+                    .put("content", content)
+                // bigint 的 reply_to_id：仅当有值时写入，避免把 null 当字符串写库
+                if (replyToId != null) payload.put("reply_to_id", replyToId)
+                if (!replyPreview.isNullOrBlank()) payload.put("reply_preview", replyPreview)
                 write(
                     ctx,
                     "/rest/v1/chat_messages",
                     "POST",
-                    JSONObject()
-                        .put("sender_id", uid)
-                        .put("receiver_id", peerId)
-                        .put("content", content)
-                        .toString(),
+                    payload.toString(),
                     "return=minimal"
                 )
                 Unit
             }
             main.post { callback(result) }
         }
+    }
+
+    /** 从 JSON 行安全解析 bigint 字段；null / 缺失 / 非数字均返回 null。 */
+    fun parseLongOrNull(row: JSONObject, key: String): Long? {
+        if (row.isNull(key)) return null
+        return runCatching { row.getLong(key) }.getOrNull()
     }
 
     // ==================== 个人资料：读取 / 写入 / 光遇 ID 唯一性 ====================

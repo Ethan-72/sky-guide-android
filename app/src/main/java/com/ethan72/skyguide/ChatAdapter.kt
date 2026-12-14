@@ -36,6 +36,9 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
 
     fun size(): Int = items.size
 
+    /** 供左滑引用使用：按适配位置取消息（ItemTouchHelper 用的是 layout/adapter position）。 */
+    fun messageAt(position: Int): SocialMessage? = items.getOrNull(position)
+
     override fun getItemViewType(position: Int): Int =
         if (items[position].senderId == meId) TYPE_ME else TYPE_OTHER
 
@@ -51,6 +54,16 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
         val time = ChatTime.hhmmss(item.createdAt)
         holder.tvTime.text = time
         holder.tvTime.visibility = if (time.isEmpty()) View.GONE else View.VISIBLE
+
+        // 引用小框：仅有引用摘要时显示；旧消息/无引用消息正常显示，不崩
+        val preview = item.replyPreview?.takeIf { it.isNotBlank() }
+        if (preview.isNullOrBlank()) {
+            holder.tvQuote.visibility = View.GONE
+            holder.tvQuote.text = ""
+        } else {
+            holder.tvQuote.visibility = View.VISIBLE
+            holder.tvQuote.text = preview
+        }
     }
 
     override fun getItemCount(): Int = items.size
@@ -58,6 +71,7 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
     class Holder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val tvBubble: TextView = itemView.findViewById(R.id.tvBubble)
         val tvTime: TextView = itemView.findViewById(R.id.tvTime)
+        val tvQuote: TextView = itemView.findViewById(R.id.tvQuote)
     }
 
     companion object {

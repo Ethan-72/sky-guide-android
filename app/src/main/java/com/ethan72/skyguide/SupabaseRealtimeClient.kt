@@ -190,7 +190,9 @@ class SupabaseRealtimeClient(
                     senderId = row.optString("sender_id"),
                     receiverId = row.optString("receiver_id"),
                     content = row.optString("content"),
-                    createdAt = row.optString("created_at")
+                    createdAt = row.optString("created_at"),
+                    replyToId = SupabaseSocialApi.parseLongOrNull(row, "reply_to_id"),
+                    replyPreview = row.optString("reply_preview").takeIf { it.isNotBlank() }
                 )
                 if (msg.id.isNotBlank()) main.post { onInsert(msg) }
             }

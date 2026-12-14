@@ -86,6 +86,9 @@
     <string name="chat_input_hint">说点什么…</string>
     <string name="chat_empty">还没有消息，打个招呼吧</string>
     <string name="chat_login_required">请先登录后再聊天</string>
+    <string name="chat_quote_cancel">取消</string>
+    <string name="chat_quote_prefix">%1$s：%2$s</string>
+    <string name="chat_quote_you">我</string>
 
     <string name="login_no_account">还没有账号？点击注册</string>
     <string name="register_title">注册新账号</string>
