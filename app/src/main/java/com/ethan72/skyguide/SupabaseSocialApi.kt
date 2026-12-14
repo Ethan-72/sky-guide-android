@@ -159,9 +159,9 @@ object SupabaseSocialApi {
             if (id.isBlank()) continue
             result[id] = ProfileRow(
                 id = id,
-                nickname = o.optString("nickname").ifBlank { null },
-                skyId = o.optString("sky_id").ifBlank { null },
-                avatarUrl = o.optString("avatar_url").ifBlank { null }
+                nickname = optStringOrNull(o, "nickname"),
+                skyId = optStringOrNull(o, "sky_id"),
+                avatarUrl = optStringOrNull(o, "avatar_url")
             )
         }
         return result
@@ -195,7 +195,7 @@ object SupabaseSocialApi {
                         nickname = null,
                         skyId = null,
                         avatarUrl = null,
-                        lastMessage = o.optString("content"),
+                        lastMessage = optContent(o, "content"),
                         lastAt = o.optString("created_at")
                     )
                     peerIds += peer
@@ -284,9 +284,9 @@ object SupabaseSocialApi {
 
     private fun JSONObject.toHit(): ProfileHit = ProfileHit(
         id = getString("id"),
-        nickname = optString("nickname").takeIf { it.isNotBlank() },
-        skyId = optString("sky_id").takeIf { it.isNotBlank() },
-        avatarUrl = optString("avatar_url").takeIf { it.isNotBlank() }
+        nickname = optStringOrNull(this, "nickname"),
+        skyId = optStringOrNull(this, "sky_id"),
+        avatarUrl = optStringOrNull(this, "avatar_url")
     )
 
     private fun write(
@@ -948,8 +948,8 @@ object SupabaseSocialApi {
             val result = runCatching {
                 val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
                 val meta = authMetadata(ctx)
-                val metaNick = meta?.optString("nickname").orEmpty().trim()
-                val metaSky = meta?.optString("sky_id").orEmpty().trim()
+                val metaNick = meta?.let { optStringOrNull(it, "nickname") }.orEmpty().trim()
+                val metaSky = meta?.let { optStringOrNull(it, "sky_id") }.orEmpty().trim()
                 val arr = JSONArray(
                     get(
                         ctx,

@@ -95,8 +95,10 @@ class ChatAdapter(private val meId: String) : RecyclerView.Adapter<ChatAdapter.H
      * 返回 null 表示这条消息根本没有引用，调用方应整块隐藏引用框。
      */
     private fun quoteSummary(item: SocialMessage, ctx: android.content.Context): String? {
-        val stored = item.replyPreview?.takeIf {
-            it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true)
+        // reply_preview 里存的就是被引用消息正文；再做一次可见性/空白净化，
+        // 只有零宽字符或字面量 null 的历史脏数据都当作“没有摘要”。
+        val stored = ChatText.preview(item.replyPreview, 200)?.takeIf {
+            !it.equals("null", true) && !it.equals("undefined", true)
         }
         if (stored != null) return stored
 

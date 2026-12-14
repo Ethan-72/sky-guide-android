@@ -20,6 +20,8 @@ object ChatText {
         if (raw.isNullOrBlank()) return null
         val flat = raw.replace('\r', ' ').replace('\n', ' ').trim()
         if (flat.isEmpty()) return null
+        // 只有零宽字符/控制符时视作“没有可展示内容”，否则会出现看不见文字的空灰框
+        if (!hasVisibleChar(flat)) return null
         if (limit <= 0) return ""
 
         if (flat.codePointCount(0, flat.length) <= limit) return flat
@@ -38,5 +40,24 @@ object ChatText {
         }
         val cut = flat.substring(0, last).trimEnd()
         return cut + "…"
+    }
+
+    /** 是否至少有一个“看得见”的字符（排除空白、零宽连接符、控制符等）。 */
+    private fun hasVisibleChar(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (!isInvisible(cp)) return true
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    private fun isInvisible(codePoint: Int): Boolean {
+        if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) return true
+        return when (Character.getType(codePoint)) {
+            Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.UNASSIGNED.toInt() -> true
+            else -> false
+        }
     }
 }

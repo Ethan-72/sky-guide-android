@@ -1,6 +1,7 @@
 package com.ethan72.skyguide
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.net.Uri
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -110,9 +112,15 @@ class ChatActivity : AppCompatActivity() {
         rvStickers = findViewById(R.id.rvStickers)
         tvStickerEmpty = findViewById(R.id.tvStickerEmpty)
 
+        // 昵称/光遇 ID 为空或历史脏数据 "null" 时回退，绝不把 null 绑到标题上
+        val safeName = peerName.takeUnless { it.isBlank() || it.equals("null", true) }.orEmpty()
+        val safeSky = peerSky.takeUnless { it.isBlank() || it.equals("null", true) }.orEmpty()
         findViewById<TextView>(R.id.tvChatTitle).text =
-            peerName.ifBlank { peerSky.ifBlank { peerId.take(8) } }
-        findViewById<TextView>(R.id.tvChatSub).text = peerSky
+            safeName.ifBlank { safeSky.ifBlank { peerId.take(8) } }
+        findViewById<TextView>(R.id.tvChatSub).apply {
+            text = safeSky
+            visibility = if (safeSky.isBlank()) View.GONE else View.VISIBLE
+        }
         findViewById<View>(R.id.tvBack).setOnClickListener { finish() }
 
         if (!SessionStore.isLoggedIn(this) || peerId.isBlank() || myId.isBlank()) {
@@ -125,7 +133,7 @@ class ChatActivity : AppCompatActivity() {
         recyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         recyclerView.adapter = adapter
 
-        // QQ 式左滑引用：只允许左滑，滑动距离钳制在 48~64dp 内，
+        // QQ 式滑动引用：对方消息向右滑、自己的消息向左滑；位移钳制在 48~64dp 内，
         // 达到阈值立刻震动 + 显示引用条，松手由 ItemTouchHelper 平滑回弹归位。
         val swipeThresholdPx = 56f * resources.displayMetrics.density
         val swipeMaxPx = 64f * resources.displayMetrics.density
@@ -134,7 +142,17 @@ class ChatActivity : AppCompatActivity() {
         val swipeCallback = object : ItemTouchHelper.Callback() {
             override fun getMovementFlags(
                 recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
-            ): Int = makeMovementFlags(0, ItemTouchHelper.LEFT)
+            ): Int {
+                // 按消息归属决定方向：对方在左→向右滑；自己在右→向左滑
+                val pos = viewHolder.bindingAdapterPosition
+                val msg = if (pos != RecyclerView.NO_POSITION) adapter.messageAt(pos) else null
+                val direction = if (msg?.senderId == myId) {
+                    ItemTouchHelper.LEFT
+                } else {
+                    ItemTouchHelper.RIGHT
+                }
+                return makeMovementFlags(0, direction)
+            }
 
             override fun onMove(
                 recyclerView: RecyclerView,
@@ -158,16 +176,16 @@ class ChatActivity : AppCompatActivity() {
                 actionState: Int,
                 isCurrentlyActive: Boolean
             ) {
-                // 最大不超过控件宽度的 1/5，也绝不超过 64dp，避免整条气泡滑走
+                // 左右都限制在控件宽度 1/5 且不超过 64dp，避免整条气泡滑走
                 val maxDx = minOf(swipeMaxPx, recyclerView.width * 0.2f).coerceAtLeast(1f)
-                val clamped = dX.coerceIn(-maxDx, 0f)
+                val clamped = dX.coerceIn(-maxDx, maxDx)
                 ItemTouchHelper.Callback.getDefaultUIUtil().onDraw(
                     c, recyclerView, viewHolder.itemView, clamped, dY, actionState, isCurrentlyActive
                 )
 
                 if (!isCurrentlyActive || actionState != ItemTouchHelper.ACTION_STATE_SWIPE) return
                 val triggerAt = minOf(swipeThresholdPx, maxDx * 0.8f)
-                if (quoteTriggered || clamped > -triggerAt) return
+                if (quoteTriggered || kotlin.math.abs(clamped) < triggerAt) return
 
                 val pos = viewHolder.bindingAdapterPosition
                 if (pos == RecyclerView.NO_POSITION) return
@@ -190,6 +208,10 @@ class ChatActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnQuoteCancel).setOnClickListener { clearQuote() }
         findViewById<Button>(R.id.btnChatSend).setOnClickListener { send() }
+
+        // 点输入框就把表情面板收起来，防止面板和键盘同时把输入区挤住
+        input.setOnClickListener { collapseStickerPanel() }
+        input.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) collapseStickerPanel() }
 
         // 表情面板：横向列表 + 点击发送 + 长按删除
         stickerAdapter = StickerAdapter(
@@ -343,7 +365,9 @@ class ChatActivity : AppCompatActivity() {
         val replyToId = quoted?.id?.toLongOrNull()
         val replyPreview = ChatText.preview(quoted?.content)
         input.setText("")
+        // 发送后一律清空引用状态，并收起表情面板，避免输入区被挤住
         clearQuote()
+        collapseStickerPanel()
         SupabaseSocialApi.sendMessage(this, peerId, text, replyToId, replyPreview) { result ->
             if (isFinishing) return@sendMessage
             if (result.isSuccess) {
@@ -362,9 +386,27 @@ class ChatActivity : AppCompatActivity() {
 
     /** 表情入口：展开/收起面板；首次展开时加载我的表情列表。 */
     private fun toggleStickerPanel() {
-        val opening = stickerPanel.visibility != View.VISIBLE
-        stickerPanel.visibility = if (opening) View.VISIBLE else View.GONE
-        if (opening && !stickersLoaded) loadStickers()
+        if (stickerPanel.visibility == View.VISIBLE) {
+            collapseStickerPanel()
+            return
+        }
+        // 打开前收起键盘、清掉输入焦点，避免键盘和面板同时挤压输入区
+        input.clearFocus()
+        hideKeyboard()
+        stickerPanel.visibility = View.VISIBLE
+        if (!stickersLoaded) loadStickers()
+    }
+
+    /** 收起表情面板，恢复正常输入区高度。 */
+    private fun collapseStickerPanel() {
+        if (stickerPanel.visibility != View.GONE) {
+            stickerPanel.visibility = View.GONE
+        }
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
     private fun loadStickers() {
@@ -455,7 +497,10 @@ class ChatActivity : AppCompatActivity() {
                 ChatText.preview(msg.content)
             }
         }
+        // 发送后立刻清空输入/引用并收起面板，输入区恢复正常高度
+        input.setText("")
         clearQuote()
+        collapseStickerPanel()
         SupabaseSocialApi.sendMessage(
             this, peerId, getString(R.string.chat_sticker_content),
             replyToId, replyPreview, "sticker", url
@@ -464,7 +509,7 @@ class ChatActivity : AppCompatActivity() {
             if (result.isSuccess) {
                 reload(true)
             } else {
-                if (quoted != null) beginQuote(quoted)
+                // 失败也不回填引用，避免残留上一次的引用状态
                 Toast.makeText(this, R.string.chat_sticker_send_failed, Toast.LENGTH_SHORT).show()
             }
         }
