@@ -65,10 +65,10 @@ drop policy if exists "user_stickers_delete_own" on public.user_stickers;
 create policy "user_stickers_delete_own" on public.user_stickers for delete to authenticated
   using ((auth.uid() = user_id));
 
--- 遗留留言表：禁止匿名写入，仅登录用户可读写
+-- 遗留留言表：禁止匿名写入（未登录不能发），留言板内容游客可读
 drop policy if exists messages_insert_authenticated on public.messages;
 create policy messages_insert_authenticated on public.messages for insert to authenticated
   with check (auth.uid() is not null);
 drop policy if exists messages_select_authenticated on public.messages;
-create policy messages_select_authenticated on public.messages for select to authenticated
+create policy messages_select_authenticated on public.messages for select to anon, authenticated
   using (true);
