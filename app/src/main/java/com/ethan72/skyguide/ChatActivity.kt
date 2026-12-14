@@ -280,9 +280,8 @@ class ChatActivity : AppCompatActivity() {
     private fun beginQuote(msg: SocialMessage) {
         quoting = msg
         val who = if (msg.senderId == myId) getString(R.string.chat_quote_you) else peerNameForQuote()
-        val summary = msg.content.trim().replace('\n', ' ').let {
-            if (it.length > 60) it.take(60) + "…" else it
-        }
+        // 摘要按字素簇截断，组合 Emoji / 零宽字符不会被截成半个字符
+        val summary = ChatText.preview(msg.content).orEmpty()
         tvQuotePreview.text = getString(R.string.chat_quote_prefix, who, summary)
         quoteBar.visibility = View.VISIBLE
     }
@@ -296,12 +295,12 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun send() {
-        val text = input.text.toString().trim()
+        // 正文原样发送：不 trim、不过滤特殊字符；换行、零宽字符、组合 Emoji 全部保留
+        val text = input.text.toString()
         if (text.isEmpty()) return
         val quoted = quoting
         val replyToId = quoted?.id?.toLongOrNull()
-        val replyPreview = quoted?.content?.trim()?.replace('\n', ' ')
-            ?.let { if (it.length > 60) it.take(60) + "…" else it }
+        val replyPreview = ChatText.preview(quoted?.content)
         input.setText("")
         clearQuote()
         SupabaseSocialApi.sendMessage(this, peerId, text, replyToId, replyPreview) { result ->
@@ -412,7 +411,7 @@ class ChatActivity : AppCompatActivity() {
             if (msg.messageType == "sticker") {
                 getString(R.string.chat_sticker_content)
             } else {
-                msg.content.trim().replace('\n', ' ').let { if (it.length > 60) it.take(60) + "…" else it }
+                ChatText.preview(msg.content)
             }
         }
         clearQuote()

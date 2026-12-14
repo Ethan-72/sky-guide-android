@@ -59,7 +59,10 @@ class ConversationAdapter(
             } else {
                 ivAvatar.visibility = View.GONE
             }
-            tvLastMessage.text = item.lastMessage.ifBlank { "…" }
+            // 会话列表只把换行换成空格，绝不 trim/清洗正文，避免零宽字符或纯换行消息被当成空消息
+            tvLastMessage.text = item.lastMessage.let {
+                if (it.isEmpty()) "…" else it.replace('\r', ' ').replace('\n', ' ')
+            }
             tvTime.text = formatTime(item.lastAt)
             itemView.setOnClickListener { onClick(item) }
         }
