@@ -100,7 +100,18 @@ lint：
 .\gradlew.bat lintDebug --no-daemon
 ```
 
-## 六、注意事项
+## 六、仓库推送状态
+
+| 内容 | 提交 |
+|---|---|
+| 数据库归档与 messages 策略收紧 | `5f3c365` |
+| 版本提升 + README + 阶段九交接 | `5baa5d8` |
+
+远端 `main` 最新提交为 `5baa5d8`，文件内容与本地工作区完全一致。
+
+说明：本机到 `github.com:443` 的 git 传输在本轮多次重试均被连接重置（`api.github.com` 正常），推送改用 GitHub Git Data API 完成，因此远端提交哈希与本地哈希不同但内容相同。网络恢复后如需本地与远端对齐，执行 `git fetch origin` 后 `git reset --hard origin/main` 即可，工作区内容不变。
+
+## 七、注意事项
 
 - 仓库不得提交 `local.properties`、`gradle.properties`。
 - 访问令牌不落盘、不写进仓库与文档，推送时使用一次性 URL。
