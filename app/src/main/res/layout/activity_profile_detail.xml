@@ -134,19 +134,25 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
-            <TextView
-                android:id="@+id/tvSkyIdValue"
+            <EditText
+                android:id="@+id/etSkyId"
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/bg_input_field"
-                android:gravity="center_vertical"
+                android:hint="@string/profile_sky_id_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLength="32"
+                android:maxLines="1"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_tertiary"
                 android:textSize="15sp" />
 
             <TextView
+                android:id="@+id/tvSkyIdNote"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"

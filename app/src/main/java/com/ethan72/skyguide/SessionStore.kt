@@ -44,6 +44,8 @@ object SessionStore {
 
     fun accessToken(ctx: Context): String? = sp(ctx).getString(KEY_ACCESS, null)
 
+    fun refreshToken(ctx: Context): String? = sp(ctx).getString(KEY_REFRESH, null)
+
     fun isLoggedIn(ctx: Context): Boolean = !accessToken(ctx).isNullOrBlank()
 
     /** 社交功能需要同时有 token 和 UUID；游客态两者都没有。 */

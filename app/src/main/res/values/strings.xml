@@ -171,6 +171,9 @@
     <string name="profile_nickname_label">昵称</string>
     <string name="profile_sky_id_label">光遇 ID</string>
     <string name="profile_sky_id_immutable">光遇 ID 是好友找到你的唯一凭证，暂不支持修改</string>
+    <string name="profile_sky_id_admin_hint">管理员可修改光遇 ID，保存时会校验全局唯一</string>
+    <string name="profile_sky_id_hint">输入光遇 ID（字母/数字/下划线）</string>
+    <string name="error_sky_id_immutable">光遇 ID 不可修改</string>
     <string name="profile_change_avatar">点击更换头像</string>
     <string name="profile_avatar_pick_title">选择头像来源</string>
     <string name="profile_avatar_from_gallery">从相册选择</string>

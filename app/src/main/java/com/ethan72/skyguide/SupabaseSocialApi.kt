@@ -3,6 +3,7 @@ package com.ethan72.skyguide
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -100,25 +101,92 @@ object SupabaseSocialApi {
 
     private fun baseUrl(): String = BuildConfig.SUPABASE_URL.trimEnd('/')
 
-    private fun addHeaders(builder: Request.Builder, ctx: Context) {
-        val token = SessionStore.accessToken(ctx).orEmpty()
+    /** 只解码 JWT payload（不验签），用于本地判断 sub / exp。 */
+    private fun jwtPayload(token: String): JSONObject? = runCatching {
+        val part = token.split('.').getOrNull(1) ?: return null
+        val json = String(Base64.decode(part, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+        JSONObject(json)
+    }.getOrNull()
+
+    /** token 是否已过期（或无法解析）：留 30 秒余量，避免请求途中过期。 */
+    private fun isTokenExpired(token: String?): Boolean {
+        if (token.isNullOrBlank()) return true
+        val exp = jwtPayload(token)?.optLong("exp") ?: return true
+        return exp <= System.currentTimeMillis() / 1000 + 30
+    }
+
+    /** JWT 里的用户 UUID，用作 Storage 目录，保证路径与当前身份一致。 */
+    private fun jwtSubject(token: String?): String? =
+        token?.let { jwtPayload(it)?.optString("sub") }?.takeIf { it.isNotBlank() }
+
+    /**
+     * 用 refresh_token 换新 access_token 并落盘。
+     * Supabase access token 默认 1 小时过期，之前从不刷新，过期后 Storage 会返回
+     * HTTP 400 + statusCode 403（JWS invalid），表现为“换头像突然上传失败”。
+     */
+    private fun refreshSession(ctx: Context): String? {
+        val refresh = SessionStore.refreshToken(ctx)?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val request = Request.Builder()
+                .url(baseUrl() + "/auth/v1/token?grant_type=refresh_token")
+                .post(JSONObject().put("refresh_token", refresh).toString().toRequestBody(jsonMedia))
+                .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                .addHeader("Content-Type", "application/json")
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) return@use null
+                val o = JSONObject(text)
+                val access = o.optString("access_token").takeIf { it.isNotBlank() } ?: return@use null
+                val newRefresh = o.optString("refresh_token").takeIf { it.isNotBlank() } ?: refresh
+                val user = o.optJSONObject("user")
+                SessionStore.save(
+                    ctx,
+                    user?.optString("email").orEmpty().ifBlank { SessionStore.email(ctx).orEmpty() },
+                    access,
+                    newRefresh,
+                    user?.optString("id").orEmpty()
+                )
+                access
+            }
+        }.getOrNull()
+    }
+
+    /** 取可用 token：未过期直接用，过期则刷新；刷新失败返回 null。 */
+    private fun accessTokenOrRefresh(ctx: Context): String? {
+        val token = SessionStore.accessToken(ctx)
+        if (!isTokenExpired(token)) return token
+        return refreshSession(ctx)
+    }
+
+    private fun addHeaders(builder: Request.Builder, token: String) {
         builder.addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
         builder.addHeader("Authorization", "Bearer $token")
         builder.addHeader("Accept", "application/json")
     }
 
     private fun get(ctx: Context, path: String): String {
+        var token = accessTokenOrRefresh(ctx).orEmpty()
+        var result = getOnce(path, token)
+        if (result.first == 401) {
+            val fresh = refreshSession(ctx)
+            if (fresh != null) {
+                token = fresh
+                result = getOnce(path, token)
+            }
+        }
+        if (result.first !in 200..299) throw httpError(result.first, result.second)
+        return result.second
+    }
+
+    private fun getOnce(path: String, token: String): Pair<Int, String> {
         val request = Request.Builder()
             .url(baseUrl() + path)
             .get()
-            .apply { addHeaders(this, ctx) }
+            .apply { addHeaders(this, token) }
             .build()
         client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw httpError(response.code, body)
-            }
-            return body
+            return response.code to response.body?.string().orEmpty()
         }
     }
 
@@ -128,8 +196,18 @@ object SupabaseSocialApi {
      * 游客态（无 token）直接返回 null，不会发任何请求。
      */
     private fun currentUserId(ctx: Context): String? {
+        val token = accessTokenOrRefresh(ctx)
+        // 优先取 token 里的 sub：避免本地缓存的 userId 与当前 token 不是同一账号，
+        // 导致 Storage 目录和 auth.uid() 对不上而被 RLS 拒绝。
+        if (token != null) {
+            val subject = jwtSubject(token)
+            if (subject != null) {
+                if (SessionStore.userId(ctx) != subject) SessionStore.saveUserId(ctx, subject)
+                return subject
+            }
+        }
         SessionStore.userId(ctx)?.takeIf { it.isNotBlank() }?.let { return it }
-        val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() } ?: return null
+        if (token == null) return null
         val request = Request.Builder()
             .url(baseUrl() + "/auth/v1/user")
             .get()
@@ -296,18 +374,34 @@ object SupabaseSocialApi {
         body: String,
         prefer: String? = null
     ): String {
+        var token = accessTokenOrRefresh(ctx).orEmpty()
+        var result = writeOnce(path, method, body, prefer, token)
+        if (result.first == 401) {
+            val fresh = refreshSession(ctx)
+            if (fresh != null) {
+                token = fresh
+                result = writeOnce(path, method, body, prefer, token)
+            }
+        }
+        if (result.first !in 200..299) throw httpError(result.first, result.second)
+        return result.second
+    }
+
+    private fun writeOnce(
+        path: String,
+        method: String,
+        body: String,
+        prefer: String?,
+        token: String
+    ): Pair<Int, String> {
         val builder = Request.Builder().url(baseUrl() + path)
         val payload = body.toRequestBody(jsonMedia)
         if (method == "POST") builder.post(payload) else builder.patch(payload)
-        addHeaders(builder, ctx)
+        addHeaders(builder, token)
         builder.addHeader("Content-Type", "application/json")
         if (prefer != null) builder.addHeader("Prefer", prefer)
         client.newCall(builder.build()).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw httpError(response.code, text)
-            }
-            return text
+            return response.code to response.body?.string().orEmpty()
         }
     }
 
@@ -435,7 +529,7 @@ object SupabaseSocialApi {
                     "?or=(and(user_id.eq.$uid,friend_id.eq.$peerId)," +
                     "and(user_id.eq.$peerId,friend_id.eq.$uid))"
                 val builder = Request.Builder().url(baseUrl() + path).delete()
-                addHeaders(builder, ctx)
+                addHeaders(builder, accessTokenOrRefresh(ctx).orEmpty())
                 client.newCall(builder.build()).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (!response.isSuccessful) throw httpError(response.code, text)
@@ -557,6 +651,9 @@ object SupabaseSocialApi {
     /** 光遇 ID 与库里已有用户冲突（数据库唯一约束触发）。 */
     class SkyIdTakenException : IllegalStateException("该光遇ID已被使用")
 
+    /** 数据库触发器判定：非管理员不能修改已设置的光遇 ID。 */
+    class SkyIdImmutableException : IllegalStateException("光遇 ID 不可修改")
+
     /** 数据库表级权限缺失（PostgREST 42501 permission denied），属于后台配置问题，不是用户输入问题。 */
     class TablePermissionException(detail: String) :
         IllegalStateException("数据库表权限未开启：$detail")
@@ -628,36 +725,42 @@ object SupabaseSocialApi {
     fun upsertMyProfile(
         ctx: Context,
         nickname: String,
-        skyId: String,
+        skyId: String?,
         callback: (Result<ProfileHit>) -> Unit
     ) {
         executor.execute {
             val result = runCatching {
                 val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
-                saveProfileRow(ctx, uid, nickname.trim(), skyId.trim())
+                saveProfileRow(ctx, uid, nickname.trim(), skyId?.trim()?.takeIf { it.isNotEmpty() })
             }
             main.post { callback(result) }
         }
     }
 
+    /**
+     * 更新本人资料。[skyId] 为 null 时不发送 sky_id 字段，普通用户因此永远改不了它；
+     * 管理员传入新值时才真正 PATCH，并由数据库触发器兜底校验身份。
+     */
     private fun saveProfileRow(
         ctx: Context,
         uid: String,
         nickname: String,
-        skyId: String
+        skyId: String?
     ): ProfileHit {
         if (nickname.isBlank()) throw IllegalArgumentException("昵称不能为空")
-        if (!isValidSkyId(skyId)) throw IllegalArgumentException("光遇ID格式不正确")
+        if (skyId != null && !isValidSkyId(skyId)) throw IllegalArgumentException("光遇ID格式不正确")
         val existing = JSONArray(
             get(ctx, "/rest/v1/profiles?select=id&id=eq.${enc(uid)}&limit=1")
         )
         try {
             if (existing.length() > 0) {
+                val payload = JSONObject().put("nickname", nickname)
+                if (skyId != null) payload.put("sky_id", skyId)
                 val updated = write(
                     ctx,
                     "/rest/v1/profiles?id=eq.${enc(uid)}",
                     "PATCH",
-                    JSONObject().put("nickname", nickname).put("sky_id", skyId).toString(),
+                    payload.toString(),
                     "return=representation"
                 )
                 // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
@@ -665,24 +768,31 @@ object SupabaseSocialApi {
                     throw IllegalStateException("资料未写入：数据库行级策略拒绝了本次更新")
                 }
             } else {
+                val payload = JSONObject()
+                    .put("id", uid)
+                    .put("nickname", nickname)
+                if (skyId != null) payload.put("sky_id", skyId)
                 write(
                     ctx,
                     "/rest/v1/profiles",
                     "POST",
-                    JSONObject()
-                        .put("id", uid)
-                        .put("nickname", nickname)
-                        .put("sky_id", skyId)
-                        .toString(),
+                    payload.toString(),
                     "return=minimal"
                 )
             }
         } catch (e: IllegalStateException) {
-            if (isUniqueViolation(e.message.orEmpty())) throw SkyIdTakenException()
+            val msg = e.message.orEmpty()
+            if (msg.contains("SKY_ID_IMMUTABLE", ignoreCase = true)) throw SkyIdImmutableException()
+            if (isUniqueViolation(msg)) throw SkyIdTakenException()
             throw e
         }
-        return ProfileHit(uid, nickname, skyId, null)
+        return ProfileHit(uid, nickname, skyId ?: existingSkyId(ctx, uid), null)
     }
+
+    private fun existingSkyId(ctx: Context, uid: String): String? = runCatching {
+        val arr = JSONArray(get(ctx, "/rest/v1/profiles?select=sky_id&id=eq.${enc(uid)}&limit=1"))
+        if (arr.length() == 0) null else optStringOrNull(arr.getJSONObject(0), "sky_id")
+    }.getOrNull()
 
     /** 读取当前用户资料；没有资料行返回 null。 */
     fun fetchMyProfile(ctx: Context, callback: (Result<ProfileHit?>) -> Unit) {
@@ -731,9 +841,12 @@ object SupabaseSocialApi {
     ) {
         executor.execute {
             val result = runCatching {
-                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
-                val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("登录已过期")
+                // 先保证 token 有效（过期会被 Storage 判成 403/JWS invalid）
+                var token = accessTokenOrRefresh(ctx)
+                    ?: throw IllegalStateException("登录已过期，请重新登录")
+                // 目录必须来自 token 的 sub，确保与 auth.uid() 完全一致
+                val uid = jwtSubject(token) ?: currentUserId(ctx)
+                    ?: throw IllegalStateException("无法确定当前账号")
 
                 val cleanExt = ext.lowercase(Locale.US).removePrefix(".").ifBlank { "jpg" }
                 val mime = when (cleanExt) {
@@ -741,19 +854,22 @@ object SupabaseSocialApi {
                     "webp" -> "image/webp"
                     else -> "image/jpeg"
                 }
+                // 路径严格为 avatars/{uid}/文件名，绝不缺 uid 目录
                 val objectPath = "$uid/avatar_${System.currentTimeMillis()}.$cleanExt"
 
-                val builder = Request.Builder()
-                    .url("${baseUrl()}/storage/v1/object/avatars/$objectPath")
-                    .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
-                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer $token")
-                    .addHeader("Cache-Control", "no-cache")
-                client.newCall(builder.build()).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val text = response.body?.string().orEmpty()
-                        throw IllegalStateException("上传失败 HTTP ${response.code}: ${text.take(200)}")
+                var upload = uploadObjectOnce("avatars/$objectPath", bytes, mime, token)
+                if (upload.first == 401 || upload.first == 403 ||
+                    (upload.first == 400 && upload.second.contains("\"statusCode\":\"403\""))
+                ) {
+                    // token 可能刚过期/被吊销，刷新后重试一次
+                    val fresh = refreshSession(ctx)
+                    if (fresh != null) {
+                        token = fresh
+                        upload = uploadObjectOnce("avatars/$objectPath", bytes, mime, fresh)
                     }
+                }
+                if (upload.first !in 200..299) {
+                    throw IllegalStateException("上传失败 ${storageErrorText(upload.first, upload.second)}")
                 }
 
                 val publicUrl = "${baseUrl()}/storage/v1/object/public/avatars/$objectPath"
@@ -764,14 +880,42 @@ object SupabaseSocialApi {
                     JSONObject().put("avatar_url", publicUrl).toString(),
                     prefer = "return=representation"
                 )
-                // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
+                // RLS 静默拦截时 PostgREST 照样返回 204/空数组，必须校验真的写进去了
                 if (JSONArray(updated).length() == 0) {
-                    throw IllegalStateException("头像地址未写入资料表：数据库行级策略拒绝")
+                    throw IllegalStateException("头像已上传，但资料表未更新（profiles 更新策略或 grant 缺失）")
                 }
                 publicUrl
             }
             main.post { callback(result) }
         }
+    }
+
+    /** 上传单个 Storage 对象，返回 HTTP 状态码与响应原文。 */
+    private fun uploadObjectOnce(
+        bucketPath: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String
+    ): Pair<Int, String> {
+        val builder = Request.Builder()
+            .url("${baseUrl()}/storage/v1/object/$bucketPath")
+            .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
+            .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Cache-Control", "no-cache")
+        client.newCall(builder.build()).execute().use { response ->
+            return response.code to response.body?.string().orEmpty()
+        }
+    }
+
+    /** 把 Storage 返回的 JSON 里的 error / message 原文拼出来，便于定位而不是只看到状态码。 */
+    private fun storageErrorText(code: Int, raw: String): String {
+        val o = runCatching { JSONObject(raw) }.getOrNull()
+        val detail = listOf(
+            o?.optString("error").orEmpty(),
+            o?.optString("message").orEmpty()
+        ).filter { it.isNotBlank() }.joinToString(" / ")
+        return if (detail.isBlank()) "HTTP $code：${raw.take(200)}" else "HTTP $code：$detail"
     }
 
     // ==================== 自定义表情 / GIF ====================
@@ -788,9 +932,10 @@ object SupabaseSocialApi {
     ) {
         executor.execute {
             val result = runCatching {
-                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
-                val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("登录已过期")
+                var token = accessTokenOrRefresh(ctx)
+                    ?: throw IllegalStateException("登录已过期，请重新登录")
+                val uid = jwtSubject(token) ?: currentUserId(ctx)
+                    ?: throw IllegalStateException("无法确定当前账号")
 
                 val cleanExt = ext.lowercase(Locale.US).removePrefix(".").ifBlank { "gif" }
                 val mime = when (cleanExt) {
@@ -801,17 +946,18 @@ object SupabaseSocialApi {
                 }
                 val objectPath = "$uid/sticker_${System.currentTimeMillis()}.$cleanExt"
 
-                val builder = Request.Builder()
-                    .url("${baseUrl()}/storage/v1/object/stickers/$objectPath")
-                    .post(bytes.toRequestBody(mime.toMediaTypeOrNull()))
-                    .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer $token")
-                    .addHeader("Cache-Control", "no-cache")
-                client.newCall(builder.build()).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val text = response.body?.string().orEmpty()
-                        throw IllegalStateException("上传失败 HTTP ${response.code}: ${text.take(200)}")
+                var upload = uploadObjectOnce("stickers/$objectPath", bytes, mime, token)
+                if (upload.first == 401 || upload.first == 403 ||
+                    (upload.first == 400 && upload.second.contains("\"statusCode\":\"403\""))
+                ) {
+                    val fresh = refreshSession(ctx)
+                    if (fresh != null) {
+                        token = fresh
+                        upload = uploadObjectOnce("stickers/$objectPath", bytes, mime, fresh)
                     }
+                }
+                if (upload.first !in 200..299) {
+                    throw IllegalStateException("上传失败 ${storageErrorText(upload.first, upload.second)}")
                 }
                 "${baseUrl()}/storage/v1/object/public/stickers/$objectPath"
             }
@@ -963,7 +1109,9 @@ object SupabaseSocialApi {
                     if (isProfileComplete(ProfileHit(uid, nick, sky, hit.avatarUrl))) {
                         // 缺字段但 metadata 里有，补写一次
                         if (nick != hit.nickname || sky != hit.skyId) {
-                            runCatching { saveProfileRow(ctx, uid, nick.orEmpty(), sky.orEmpty()) }
+                            runCatching {
+                                saveProfileRow(ctx, uid, nick.orEmpty(), sky?.takeIf { it.isNotBlank() })
+                            }
                         }
                         hit.copy(nickname = nick, skyId = sky)
                     } else {
@@ -973,8 +1121,7 @@ object SupabaseSocialApi {
                         } else {
                             runCatching { saveProfileRow(ctx, uid, nick.orEmpty(), sky) }
                             hit.copy(nickname = nick, skyId = sky)
-                        }
-                    }
+                        }                    }
                 } else {
                     val nick = metaNick.ifBlank {
                         SessionStore.email(ctx).orEmpty().substringBefore("@").ifBlank { "星空旅人" }

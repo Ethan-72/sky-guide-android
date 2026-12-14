@@ -25,7 +25,8 @@ import androidx.core.content.ContextCompat
 class ProfileDetailActivity : AppCompatActivity() {
 
     private lateinit var etNickname: EditText
-    private lateinit var tvSkyIdValue: TextView
+    private lateinit var etSkyId: EditText
+    private lateinit var tvSkyIdNote: TextView
     private lateinit var tvAvatarLetter: TextView
     private lateinit var ivAvatar: ImageView
     private lateinit var btnSave: View
@@ -51,7 +52,8 @@ class ProfileDetailActivity : AppCompatActivity() {
         setContentView(R.layout.activity_profile_detail)
 
         etNickname = findViewById(R.id.etNickname)
-        tvSkyIdValue = findViewById(R.id.tvSkyIdValue)
+        etSkyId = findViewById(R.id.etSkyId)
+        tvSkyIdNote = findViewById(R.id.tvSkyIdNote)
         tvAvatarLetter = findViewById(R.id.tvAvatarLetter)
         ivAvatar = findViewById(R.id.ivAvatar)
         btnSave = findViewById(R.id.btnSave)
@@ -78,14 +80,26 @@ class ProfileDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** 只有 root@sky.com 允许修改光遇 ID（数据库触发器会再校验一次）。 */
+    private fun isAdmin(): Boolean =
+        SessionStore.email(this)?.trim().equals(ADMIN_EMAIL, ignoreCase = true) == true
+
     private fun render(hit: ProfileHit?) {
         val nickname = hit?.nickname?.takeIf { it.isNotBlank() }
             ?: SessionStore.email(this)?.substringBefore('@').orEmpty()
         etNickname.setText(nickname)
         etNickname.setSelection(etNickname.text.length)
 
-        val skyId = hit?.skyId?.takeIf { it.isNotBlank() }
-        tvSkyIdValue.text = skyId ?: getString(R.string.profile_no_sky_id)
+        val skyId = hit?.skyId?.takeIf { it.isNotBlank() && !it.equals("null", true) }
+        val admin = isAdmin()
+        etSkyId.setText(skyId.orEmpty())
+        etSkyId.isEnabled = admin
+        etSkyId.isFocusable = admin
+        etSkyId.isFocusableInTouchMode = admin
+        etSkyId.alpha = if (admin) 1f else 0.65f
+        tvSkyIdNote.setText(
+            if (admin) R.string.profile_sky_id_admin_hint else R.string.profile_sky_id_immutable
+        )
         tvAvatarLetter.text = nickname.take(1).uppercase().ifBlank { "?" }
 
         val url = hit?.avatarUrl?.takeIf { it.isNotBlank() }
@@ -158,19 +172,38 @@ class ProfileDetailActivity : AppCompatActivity() {
             etNickname.error = getString(R.string.error_nickname_empty)
             return
         }
-        val skyId = currentProfile?.skyId?.takeIf { it.isNotBlank() }
-        if (skyId == null) {
-            Toast.makeText(this, R.string.profile_required_for_friend, Toast.LENGTH_LONG).show()
-            return
+
+        val admin = isAdmin()
+        val typedSky = etSkyId.text.toString().trim()
+        // 管理员：输入了就真正 PATCH sky_id；普通用户：永远不发 sky_id 字段
+        val skyToSave: String? = if (admin) {
+            if (typedSky.isEmpty()) {
+                null
+            } else {
+                if (!SupabaseSocialApi.isValidSkyId(typedSky)) {
+                    etSkyId.error = getString(R.string.error_sky_id_invalid)
+                    return
+                }
+                typedSky
+            }
+        } else {
+            if (currentProfile?.skyId.isNullOrBlank()) {
+                Toast.makeText(this, R.string.profile_required_for_friend, Toast.LENGTH_LONG).show()
+                return
+            }
+            null
         }
+
         btnSave.isEnabled = false
-        SupabaseSocialApi.upsertMyProfile(this, nickname, skyId) { result ->
+        SupabaseSocialApi.upsertMyProfile(this, nickname, skyToSave) { result ->
             if (isFinishing) return@upsertMyProfile
             btnSave.isEnabled = true
             val error = result.exceptionOrNull()
             when {
                 error is SupabaseSocialApi.SkyIdTakenException ->
                     Toast.makeText(this, R.string.error_sky_id_taken, Toast.LENGTH_LONG).show()
+                error is SupabaseSocialApi.SkyIdImmutableException ->
+                    Toast.makeText(this, R.string.error_sky_id_immutable, Toast.LENGTH_LONG).show()
                 error is SupabaseSocialApi.TablePermissionException ->
                     Toast.makeText(this, R.string.profile_save_no_permission, Toast.LENGTH_LONG).show()
                 error != null ->
@@ -193,5 +226,10 @@ class ProfileDetailActivity : AppCompatActivity() {
             .setMessage(R.string.permission_denied_settings)
             .setPositiveButton(R.string.action_got_it, null)
             .show()
+    }
+
+    companion object {
+        /** 唯一允许修改光遇 ID 的管理员账号。 */
+        private const val ADMIN_EMAIL = "root@sky.com"
     }
 }
