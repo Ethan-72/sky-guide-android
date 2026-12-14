@@ -363,7 +363,15 @@ class ChatActivity : AppCompatActivity() {
         if (text.isEmpty()) return
         val quoted = quoting
         val replyToId = quoted?.id?.toLongOrNull()
-        val replyPreview = ChatText.preview(quoted?.content)
+        // 引用表情时摘要固定写 [表情]：对方端本地没有这条消息，靠 id 回查不到，
+        // 只有 reply_preview 带上 [表情] 引用框才不会退化成 [原消息] 或空框。
+        val replyPreview = quoted?.let { msg ->
+            if (msg.messageType == "sticker") {
+                getString(R.string.chat_sticker_content)
+            } else {
+                ChatText.preview(msg.content)
+            }
+        }
         input.setText("")
         // 发送后一律清空引用状态，并收起表情面板，避免输入区被挤住
         clearQuote()
