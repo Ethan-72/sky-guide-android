@@ -42,7 +42,7 @@ class ProfileDetailActivity : AppCompatActivity() {
             if (granted) {
                 pickImage.launch("image/*")
             } else {
-                Toast.makeText(this, R.string.avatar_pick_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.avatar_permission_denied, Toast.LENGTH_LONG).show()
             }
         }
 

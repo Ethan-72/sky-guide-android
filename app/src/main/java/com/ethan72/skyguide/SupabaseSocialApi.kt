@@ -720,13 +720,17 @@ object SupabaseSocialApi {
                 }
 
                 val publicUrl = "${baseUrl()}/storage/v1/object/public/avatars/$objectPath"
-                write(
+                val updated = write(
                     ctx,
                     "/rest/v1/profiles?id=eq.${enc(uid)}",
                     "PATCH",
                     JSONObject().put("avatar_url", publicUrl).toString(),
-                    prefer = "return=minimal"
+                    prefer = "return=representation"
                 )
+                // RLS 静默拦截时 PostgREST 照样返回 204，必须校验真的写进去了
+                if (JSONArray(updated).length() == 0) {
+                    throw IllegalStateException("头像地址未写入资料表：数据库行级策略拒绝")
+                }
                 publicUrl
             }
             main.post { callback(result) }

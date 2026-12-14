@@ -1,13 +1,20 @@
 package com.ethan72.skyguide.fragments
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.LoginActivity
@@ -42,12 +49,32 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private var selfProfile: ProfileHit? = null
     private var autoPromptedProfile = false
 
+    // 点头像换图：先申请相册权限，同意后才打开系统相册
+    private val pickAvatar: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) uploadAvatar(uri)
+        }
+
+    private val requestAvatarPermission: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                pickAvatar.launch("image/*")
+            } else {
+                Toast.makeText(
+                    requireContext(), R.string.avatar_permission_denied, Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ctx = requireContext()
         tvNickname = view.findViewById(R.id.tvNickname)
         tvSkyId = view.findViewById(R.id.tvSkyId)
         tvAvatarLetter = view.findViewById(R.id.tvAvatarLetter)
         ivAvatar = view.findViewById(R.id.ivAvatar)
+        // 点「我」页面头像就走动态权限 → 选图 → 上传，不再只是进资料页
+        ivAvatar.setOnClickListener { pickAvatarWithPermission() }
+        tvAvatarLetter.setOnClickListener { pickAvatarWithPermission() }
         tvGuestHint = view.findViewById(R.id.tvGuestHint)
         boxAdmin = view.findViewById(R.id.boxAdmin)
         btnProfileAuth = view.findViewById(R.id.btnProfileAuth)
@@ -166,6 +193,57 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             ivAvatar.setImageDrawable(null)
         }
         tvAvatarLetter.visibility = if (url != null) View.GONE else View.VISIBLE
+    }
+
+    private fun avatarPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    /** 头像点击：游客引导登录；登录态每次都主动检查权限，拒绝时不打开相册。 */
+    private fun pickAvatarWithPermission() {
+        val ctx = requireContext()
+        if (!SessionStore.isLoggedIn(ctx)) {
+            goLogin()
+            return
+        }
+        val perm = avatarPermission()
+        if (ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED) {
+            pickAvatar.launch("image/*")
+        } else {
+            requestAvatarPermission.launch(perm)
+        }
+    }
+
+    /** 上传选中图片到 avatars 桶并回写 profiles.avatar_url。 */
+    private fun uploadAvatar(uri: Uri) {
+        val ctx = requireContext()
+        val bytes = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(ctx, R.string.avatar_pick_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        val ext = ctx.contentResolver.getType(uri)?.substringAfter('/', "jpg") ?: "jpg"
+        Toast.makeText(ctx, R.string.avatar_uploading, Toast.LENGTH_SHORT).show()
+        SupabaseSocialApi.uploadAvatar(ctx, bytes, ext) { result ->
+            if (!isAdded) return@uploadAvatar
+            val url = result.getOrNull()
+            if (url == null) {
+                val detail = result.exceptionOrNull()?.message.orEmpty()
+                Toast.makeText(
+                    ctx, getString(R.string.profile_save_failed_detail, detail), Toast.LENGTH_LONG
+                ).show()
+                return@uploadAvatar
+            }
+            // 换新 URL 后清掉旧头像缓存，切到消息/好友页会重新拉取，聊天头像同步刷新
+            AvatarLoader.clear()
+            Toast.makeText(ctx, R.string.avatar_upload_success, Toast.LENGTH_SHORT).show()
+            loadProfile()
+        }
     }
 
     private fun openProfileDetail() {
