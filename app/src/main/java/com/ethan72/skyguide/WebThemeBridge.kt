@@ -31,6 +31,14 @@ object WebThemeBridge {
               root.classList.toggle('light', !dark);
               root.style.colorScheme = dark ? 'dark' : 'light';
               try {
+                root.style.backgroundColor = dark ? '#0f1115' : '#EEF1F7';
+                var body = document.body;
+                if (body) {
+                  body.style.setProperty('background-color', dark ? '#0f1115' : '#EEF1F7', 'important');
+                  body.style.setProperty('color', dark ? '#e8e8e8' : '#1a1a1a', 'important');
+                }
+              } catch (e) {}
+              try {
                 var meta = document.querySelector('meta[name="theme-color"]');
                 if (!meta) {
                   meta = document.createElement('meta');

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -36,6 +37,13 @@ class SplashActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
+
+        // 开屏页不留返回栈：按返回与动画结束走同一出口，绝不退回开屏。
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                goNext()
+            }
+        })
 
         val glow = findViewById<View>(R.id.splashGlow)
         val logo = findViewById<View>(R.id.splashLogo)
@@ -112,12 +120,6 @@ class SplashActivity : AppCompatActivity() {
 
     private fun markLaunched() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PLAYED, true).apply()
-    }
-
-    /** 开屏页不留返回栈：按返回与动画结束走同一出口，绝不退回开屏。 */
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        goNext()
     }
 
     override fun onDestroy() {

@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 1e83267f5daaae613989ca00eb23d612_34dfc498f7ec11f1b4df52540072b1e8
+    ReservedCode1: 70moyMLYWh0zlQChGWYErywZtgW07nqdFsLZVPCOGM2Dke4/TyoIVqINRlAd9jVzomriilL5RUWsBwvoYOa5qGJSTerNkaUlB7bNGGLMoFDDgEUcCkCwbfxrYXBe7lX67/vI6Lpuse0vFs8YjvynQ+3+CoP0nGnmE9jQNgWlp/G075q/k4C3IoSr9YQ=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 1e83267f5daaae613989ca00eb23d612_34dfc498f7ec11f1b4df52540072b1e8
+    ReservedCode2: 70moyMLYWh0zlQChGWYErywZtgW07nqdFsLZVPCOGM2Dke4/TyoIVqINRlAd9jVzomriilL5RUWsBwvoYOa5qGJSTerNkaUlB7bNGGLMoFDDgEUcCkCwbfxrYXBe7lX67/vI6Lpuse0vFs8YjvynQ+3+CoP0nGnmE9jQNgWlp/G075q/k4C3IoSr9YQ=
+---
+
 # Sky Guide 阶段八 交付与交接说明
 
 - 版本：versionCode 2 / versionName 1.1-stage8
@@ -35,3 +46,4 @@
 - 所有改动只做了编译验证，尚未在真机/模拟器上逐屏点测。
 - 相册二维码识别的成功率受图片清晰度影响，模糊截图可能识别失败（已给提示，不崩溃）。
 - 未提交 `local.properties`、`gradle.properties`、任何密钥与令牌。
+*（内容由AI生成，仅供参考）*
