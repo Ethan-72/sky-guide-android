@@ -30,6 +30,8 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${prop("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${prop("SUPABASE_ANON_KEY")}\"")
+        // 第三方数据接口（api.t1qq.com）密钥：由原生注入给 H5，不写进 assets/www 产物
+        buildConfigField("String", "WEB_API_KEY", "\"${prop("WEB_API_KEY")}\"")
     }
 
     buildFeatures {
