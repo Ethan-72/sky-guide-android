@@ -234,6 +234,8 @@ class ChatActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (peerId.isBlank() || myId.isBlank()) return
+        // 进入会话即清零：不等轮询、不等消息返回，角标立刻消失
+        UnreadBadgeCenter.clearFor(peerId)
         startRealtime()
     }
 
@@ -312,6 +314,8 @@ class ChatActivity : AppCompatActivity() {
         val inserted = adapter.append(msg)
         if (!inserted) return
         ReadMarks.mark(this, peerId, msg.createdAt)
+        // 会话已打开，同步把这个会话从全局未读集合里摘掉
+        UnreadBadgeCenter.clearFor(peerId)
 
         emptyView.visibility = View.GONE
         // 自己发的、或本来就在底部时，跟随滚动；翻历史时不打断

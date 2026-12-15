@@ -93,26 +93,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (SessionStore.isLoggedIn(this)) refreshUnreadBadge()
+        if (!SessionStore.isLoggedIn(this)) return
+        // 未读角标：Realtime INSERT 实时驱动，轮询仅在 UnreadBadgeCenter 里做兜底校准
+        UnreadBadgeCenter.attach(this, findViewById(R.id.bottomNav))
+        UnreadBadgeCenter.refreshFromServer(this)
     }
 
-    /** 底部「消息」Tab 角标：统计本地已读水位之后的会话数，进入会话即清零。 */
-    private fun refreshUnreadBadge() {
-        SupabaseSocialApi.fetchConversations(this) { result ->
-            if (isFinishing || isDestroyed) return@fetchConversations
-            val list = result.getOrNull() ?: return@fetchConversations
-            val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
-            val count = list.count { ReadMarks.isUnread(this, it.peerId, it.lastAt) }
-            if (count <= 0) {
-                nav.removeBadge(R.id.tab_messages)
-                return@fetchConversations
-            }
-            nav.getOrCreateBadge(R.id.tab_messages).apply {
-                maxCharacterCount = 3
-                number = count
-                isVisible = true
-            }
-        }
+    override fun onPause() {
+        UnreadBadgeCenter.detach()
+        super.onPause()
     }
 
     private fun showTab(tag: String) {

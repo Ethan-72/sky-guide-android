@@ -103,6 +103,7 @@ object MessageNotifier {
         realtime = null
         lastAlert.clear()
         removeBanner()
+        UnreadBadgeCenter.reset()
     }
 
     private fun createChannel(ctx: Context) {
