@@ -5,7 +5,11 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-fun prop(key: String): String = localProps.getProperty(key) ?: ""
+// 取值顺序：local.properties > 同名环境变量（CI/命令行）。两处都没有时返回空串。
+fun prop(key: String): String =
+    localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: ""
 
 plugins {
     alias(libs.plugins.android.application)
@@ -30,8 +34,16 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${prop("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${prop("SUPABASE_ANON_KEY")}\"")
-        // 第三方数据接口（api.t1qq.com）密钥：由原生注入给 H5，不写进 assets/www 产物
-        buildConfigField("String", "WEB_API_KEY", "\"${prop("WEB_API_KEY")}\"")
+        // 第三方数据接口（api.t1qq.com）密钥：由原生注入给 H5，不写进 assets/www 产物。
+        // 未配置时不是致命错误：H5 侧会退到 Supabase 的运行时配置（app_config.web_api_key）兜底。
+        val webApiKey = prop("WEB_API_KEY")
+        if (webApiKey.isBlank()) {
+            logger.warn(
+                "[sky-guide] 未配置 WEB_API_KEY（local.properties 或环境变量），" +
+                    "APK 内嵌页将依赖 H5 远程运行时配置兜底；如需离线可用请补齐该配置。"
+            )
+        }
+        buildConfigField("String", "WEB_API_KEY", "\"$webApiKey\"")
     }
 
     buildFeatures {

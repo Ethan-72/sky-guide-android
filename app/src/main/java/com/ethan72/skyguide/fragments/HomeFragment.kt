@@ -57,6 +57,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         settings.allowUniversalAccessFromFileURLs = true
         settings.userAgentString = settings.userAgentString + " SkyGuideAndroid/1.0"
 
+        // 原生 JS 桥：index.html 首屏脚本会读 window.SkyNative.getApiKey() 拿第三方接口密钥。
+        // 早期版本只 import 了 SkyNativeBridge 却漏了 addJavascriptInterface，
+        // 所以内嵌页永远拿不到 key，直接报「缺少接口密钥 / 长图加载失败」。
+        // 只在加载本地 assets/www 的 WebView 上注册；外链由 handleUrl() 交给系统浏览器。
+        wv.addJavascriptInterface(SkyNativeBridge(), SkyNativeBridge.NAME)
+
         wv.webViewClient = object : WebViewClient() {
             @Deprecated("Deprecated in Java")
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
