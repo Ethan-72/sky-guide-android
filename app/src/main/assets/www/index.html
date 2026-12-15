@@ -7,6 +7,18 @@
 	<!-- 红石天气、活动日历是接口返回的第三方图床外链，带 Referer 会被防盗链拦；整站关闭 Referer 让这些图能显示 -->
 	<meta name="referrer" content="no-referrer" />
 	<script>
+		// Android 端：第三方接口密钥由原生 JS 桥在页面脚本执行前同步下发，
+		// 构建产物里不含明文密钥（详见 api/sky.js 的 readRuntimeKey）。
+		(function () {
+			try {
+				var n = window.SkyNative;
+				if (!n) return;
+				var k = typeof n.getApiKey === 'function' ? n.getApiKey() : (typeof n.apiKey === 'string' ? n.apiKey : '');
+				if (k) window.__SKY_API_KEY__ = String(k).trim();
+			} catch (e) {}
+		})();
+	</script>
+	<script>
 		// 首屏底色跟随主题，避免重载瞬间露白底
 		(function () {
 			var mode, saved, dark;
@@ -15,9 +27,15 @@
 				saved = localStorage.getItem('sky_guide_theme');
 			} catch (e) {}
 			var h = new Date().getHours();
-			dark = mode === 'manual' && (saved === 'dark' || saved === 'light')
-				? saved === 'dark'
-				: (h < 6 || h >= 18);
+			// 原生壳（Android WebView）在 onPageStarted 就种了 __SKY_NATIVE_THEME__，
+			// 有它就以它为准，否则再退回「用户手动选择 > 按时间」
+			var native = '';
+			try { native = window.__SKY_NATIVE_THEME__ || ''; } catch (e) {}
+			dark = (native === 'dark' || native === 'light')
+				? native === 'dark'
+				: (mode === 'manual' && (saved === 'dark' || saved === 'light')
+					? saved === 'dark'
+					: (h < 6 || h >= 18));
 			document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 		})();
 	</script>
@@ -72,10 +90,10 @@
   });
 })();
 </script>
-		<script type="module" crossorigin src="./assets/index-BY4qhsgw.js"></script>
+		<script type="module" crossorigin src="./assets/index-DLreRZB2.js"></script>
 		<link rel="stylesheet" crossorigin href="./assets/index-BDjXiHvo.css">
 	</head>
 	<body>
-		<div id="app"><!--app-html--></div>
+		<div id="app"><!--app-html--></div>
 	</body>
 </html>
