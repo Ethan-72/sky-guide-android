@@ -3,6 +3,7 @@ package com.ethan72.skyguide.fragments
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -19,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import com.ethan72.skyguide.R
+import com.ethan72.skyguide.SkyNativeBridge
 import com.ethan72.skyguide.WebThemeBridge
 
 /**
@@ -66,6 +68,11 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 request: WebResourceRequest?
             ): Boolean {
                 return handleUrl(request?.url?.toString())
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                // 首屏脚本执行前先种原生主题标记，避免先按时间渲染成深色再闪成浅色
+                WebThemeBridge.applyEarly(view, requireContext())
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
