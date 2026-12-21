@@ -47,6 +47,17 @@
     </LinearLayout>
 
     <Button
+        android:id="@+id/btnReject"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_btn_ghost"
+        android:minHeight="34dp"
+        android:minWidth="64dp"
+        android:text="@string/friend_reject"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
         android:id="@+id/btnAccept"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

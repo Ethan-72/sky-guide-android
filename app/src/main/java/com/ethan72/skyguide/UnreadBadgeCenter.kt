@@ -34,6 +34,7 @@ object UnreadBadgeCenter {
             val ctx = appContext
             if (polling && ctx != null && navRef?.get() != null) {
                 refreshFromServer(ctx)
+                refreshPendingRequests(ctx)
                 main.postDelayed(this, POLL_INTERVAL_MS)
             }
         }
@@ -41,6 +42,9 @@ object UnreadBadgeCenter {
 
     /** peerId -> 未读条数；只保留 >0 的会话，key 集合即「未读会话集合」。 */
     private val unreadCounts = LinkedHashMap<String, Int>()
+
+    /** 待处理好友申请数量，驱动底部「好友」Tab 角标。 */
+    private var pendingRequests = 0
 
     /** 会话列表等页面用它在红点变化时刷新。 */
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -53,6 +57,7 @@ object UnreadBadgeCenter {
         if (!polling) {
             polling = true
             refreshFromServer(ctx.applicationContext)
+            refreshPendingRequests(ctx.applicationContext)
             main.postDelayed(pollTask, POLL_INTERVAL_MS)
         }
     }
@@ -77,6 +82,32 @@ object UnreadBadgeCenter {
     fun hasUnread(peerId: String): Boolean = unreadCounts[peerId]?.let { it > 0 } == true
 
     fun countFor(peerId: String): Int = unreadCounts[peerId] ?: 0
+
+    /** 当前待处理好友申请数量（好友页与底部 Tab 共用）。 */
+    fun pendingRequestCount(): Int = pendingRequests
+
+    /** 好友页拉完申请列表后回填数量，驱动底部「好友」Tab 角标。 */
+    fun setPendingRequests(count: Int) {
+        val safe = if (count < 0) 0 else count
+        runOnMain {
+            if (pendingRequests == safe) return@runOnMain
+            pendingRequests = safe
+            render()
+            notifyListeners()
+        }
+    }
+
+    /** 主动向服务端校准申请数量（冷启动、切前台、轮询兜底）。 */
+    fun refreshPendingRequests(ctx: Context) {
+        if (!SessionStore.isLoggedIn(ctx)) {
+            setPendingRequests(0)
+            return
+        }
+        SupabaseSocialApi.fetchIncomingRequestCount(ctx) { result ->
+            val count = result.getOrNull() ?: return@fetchIncomingRequestCount
+            setPendingRequests(count)
+        }
+    }
 
     /**
      * Realtime 收到一条发给自己的新消息：立刻把该会话标记为未读并刷新角标。
@@ -106,6 +137,7 @@ object UnreadBadgeCenter {
     fun reset() {
         runOnMain {
             unreadCounts.clear()
+            pendingRequests = 0
             render()
             notifyListeners()
         }
@@ -138,12 +170,22 @@ object UnreadBadgeCenter {
         val count = unreadCounts.size
         if (count <= 0) {
             nav.removeBadge(R.id.tab_messages)
-            return
+        } else {
+            nav.getOrCreateBadge(R.id.tab_messages).apply {
+                maxCharacterCount = 3
+                number = count
+                isVisible = true
+            }
         }
-        nav.getOrCreateBadge(R.id.tab_messages).apply {
-            maxCharacterCount = 3
-            number = count
-            isVisible = true
+        val requests = pendingRequests
+        if (requests <= 0) {
+            nav.removeBadge(R.id.tab_friends)
+        } else {
+            nav.getOrCreateBadge(R.id.tab_friends).apply {
+                maxCharacterCount = 3
+                number = requests
+                isVisible = true
+            }
         }
     }
 

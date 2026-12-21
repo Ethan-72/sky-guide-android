@@ -540,6 +540,63 @@ object SupabaseSocialApi {
         }
     }
 
+    /** 拒绝好友申请：删掉对方发给我的 pending 行（RLS 只允许涉及双方删行）。 */
+    fun declineRequest(ctx: Context, requestId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                deleteRow(ctx, "/rest/v1/friends?id=eq.${enc(requestId)}&status=eq.pending")
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 只统计待处理申请数量，供好友页红点与底部「好友」Tab 角标使用。 */
+    fun fetchIncomingRequestCount(ctx: Context, callback: (Result<Int>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                val body = get(
+                    ctx,
+                    "/rest/v1/friends?select=id&friend_id=eq.$uid&status=eq.pending&limit=200"
+                )
+                JSONArray(body).length()
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 我与某人的好友关系状态，用于「已是好友 / 已申请 / 对方已申请」的准确提示。 */
+    enum class FriendState { NONE, ACCEPTED, PENDING_OUT, PENDING_IN }
+
+    fun fetchFriendState(ctx: Context, peerId: String, callback: (Result<FriendState>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val uid = currentUserId(ctx) ?: throw IllegalStateException("未登录")
+                if (uid == peerId) throw IllegalStateException("不能添加自己")
+                val path = "/rest/v1/friends?select=user_id,friend_id,status" +
+                    "&or=(and(user_id.eq.$uid,friend_id.eq.$peerId)," +
+                    "and(user_id.eq.$peerId,friend_id.eq.$uid))"
+                val arr = JSONArray(get(ctx, path))
+                var state = FriendState.NONE
+                for (i in 0 until arr.length()) {
+                    val row = arr.getJSONObject(i)
+                    if (row.optString("status") == "accepted") {
+                        state = FriendState.ACCEPTED
+                        break
+                    }
+                    state = if (row.optString("user_id") == uid) {
+                        FriendState.PENDING_OUT
+                    } else {
+                        FriendState.PENDING_IN
+                    }
+                }
+                state
+            }
+            main.post { callback(result) }
+        }
+    }
+
     /**
      * 删除与某人的好友关系：删掉双方任意方向的 friends 记录。
      * 注意：这是不可逆操作，调用方 UI 必须先二次确认。
