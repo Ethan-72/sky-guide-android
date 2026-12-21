@@ -137,7 +137,13 @@ object MessageNotifier {
         val activity = currentActivity
         if (activity is ChatActivity &&
             activity.intent.getStringExtra(ChatActivity.EXTRA_PEER_ID) == peer
-        ) return
+        ) {
+            UnreadBadgeCenter.clearFor(peer)
+            return
+        }
+
+        // 角标走实时链路：Realtime INSERT 一到就点亮，不再等 45 秒兜底轮询
+        UnreadBadgeCenter.notifyIncoming(peer)
 
         val now = System.currentTimeMillis()
         if (now - (lastAlert[peer] ?: 0L) < DEDUPE_MS) return
