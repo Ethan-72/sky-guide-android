@@ -1,6 +1,8 @@
 package com.ethan72.skyguide
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
@@ -19,11 +21,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 
 /**
  * 一对一聊天页。
@@ -132,7 +136,11 @@ class ChatActivity : AppCompatActivity() {
             return
         }
 
-        adapter = ChatAdapter(myId)
+        adapter = ChatAdapter(
+            meId = myId,
+            onLongPress = { msg -> showMessageActions(msg) },
+            onQuoteClick = { msg -> jumpToQuoted(msg) }
+        )
         recyclerView.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         recyclerView.adapter = adapter
 
@@ -384,6 +392,142 @@ class ChatActivity : AppCompatActivity() {
         quoteBar.visibility = View.GONE
     }
 
+    // ---------------- 长按操作菜单：复制 / 引用 / 撤回 / 删除 ----------------
+
+    /**
+     * 长按气泡弹出操作菜单。菜单项按消息状态动态裁剪：
+     * 表情与已撤回消息没有可复制正文；已撤回消息不能再被引用；
+     * 撤回只给自己发的、未撤回的、且仍在时间窗口内的消息。
+     */
+    private fun showMessageActions(msg: SocialMessage) {
+        if (isFinishing || isDestroyed) return
+        val sheet = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_message_actions, null)
+        sheet.setContentView(view)
+
+        val copy = view.findViewById<TextView>(R.id.actionCopy)
+        val quote = view.findViewById<TextView>(R.id.actionQuote)
+        val recall = view.findViewById<TextView>(R.id.actionRecall)
+        val delete = view.findViewById<TextView>(R.id.actionDelete)
+
+        val mine = msg.senderId == myId
+        val recalled = msg.isRecalled
+        val copyable = !recalled && msg.messageType != "sticker" && msg.content.isNotEmpty()
+
+        copy.visibility = if (copyable) View.VISIBLE else View.GONE
+        copy.setOnClickListener {
+            sheet.dismiss()
+            copyMessage(msg)
+        }
+
+        // 已撤回的消息再引用没有意义，直接不显示引用项
+        quote.visibility = if (recalled) View.GONE else View.VISIBLE
+        quote.setOnClickListener {
+            sheet.dismiss()
+            beginQuote(msg)
+        }
+
+        // 撤回：自己发的、未撤回、且在窗口内；超窗时保留置灰入口并提示原因
+        when {
+            !mine || recalled -> recall.visibility = View.GONE
+            canRecall(msg) -> {
+                recall.visibility = View.VISIBLE
+                recall.setOnClickListener {
+                    sheet.dismiss()
+                    doRecall(msg)
+                }
+            }
+            else -> {
+                recall.visibility = View.VISIBLE
+                recall.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
+                recall.setOnClickListener {
+                    sheet.dismiss()
+                    Toast.makeText(this, R.string.chat_recall_expired, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        // 删除只影响自己这一侧，对方记录保留，所以要二次确认
+        delete.setOnClickListener {
+            sheet.dismiss()
+            confirmDelete(msg)
+        }
+        sheet.show()
+    }
+
+    /** 2 分钟撤回窗口：时间解析失败一律按“不可撤回”处理，避免误放行。 */
+    private fun canRecall(msg: SocialMessage): Boolean {
+        val sentAt = ChatTime.epochMillis(msg.createdAt) ?: return false
+        return System.currentTimeMillis() - sentAt <= RECALL_WINDOW_MS
+    }
+
+    private fun copyMessage(msg: SocialMessage) {
+        if (msg.content.isEmpty()) return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("sky-guide-message", msg.content))
+        Toast.makeText(this, R.string.chat_copy_done, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun doRecall(msg: SocialMessage) {
+        SupabaseSocialApi.recallMessage(this, msg.id) { result ->
+            if (isFinishing || isDestroyed) return@recallMessage
+            result.onSuccess {
+                // 服务端已把 content / media_url 清空，本地同步成撤回态即可
+                adapter.replace(msg.copy(content = "", mediaUrl = null, isRecalled = true))
+            }.onFailure { err ->
+                val detail = err.message.orEmpty()
+                val tip = if (detail.contains("RECALL_EXPIRED")) {
+                    getString(R.string.chat_recall_expired)
+                } else {
+                    getString(R.string.chat_recall_failed, ChatText.snippet(detail, 160))
+                }
+                Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun confirmDelete(msg: SocialMessage) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.chat_delete_confirm_title)
+            .setMessage(R.string.chat_delete_confirm_message)
+            .setPositiveButton(R.string.chat_action_delete) { _, _ -> doDelete(msg) }
+            .setNegativeButton(R.string.chat_quote_cancel, null)
+            .show()
+    }
+
+    private fun doDelete(msg: SocialMessage) {
+        SupabaseSocialApi.deleteMessageForMe(this, msg.id) { result ->
+            if (isFinishing || isDestroyed) return@deleteMessageForMe
+            result.onSuccess {
+                adapter.removeById(msg.id)
+                // 删掉的正好是引用条指向的原消息时，撤回引用态，避免发出悬空引用
+                if (quoting?.id == msg.id) clearQuote()
+            }.onFailure { err ->
+                Toast.makeText(
+                    this,
+                    getString(R.string.chat_delete_failed, ChatText.snippet(err.message.orEmpty(), 160)),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    /** 点击引用小框：原消息在当前列表则滚动定位 + 短暂高亮，否则明确提示。 */
+    private fun jumpToQuoted(msg: SocialMessage) {
+        val targetId = msg.replyToId?.toString() ?: return
+        val pos = adapter.positionOf(targetId)
+        if (pos < 0) {
+            Toast.makeText(this, R.string.chat_quote_missing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        (recyclerView.layoutManager as? LinearLayoutManager)
+            ?.scrollToPositionWithOffset(pos, recyclerView.height / 3)
+        adapter.highlight(targetId)
+        handler.postDelayed({
+            if (!isFinishing && !isDestroyed) adapter.highlight(null)
+        }, HIGHLIGHT_MS)
+    }
+
     private fun send() {
         // 正文原样发送：不 trim、不过滤特殊字符；换行、零宽字符、组合 Emoji 全部保留
         val text = input.text.toString()
@@ -592,5 +736,11 @@ class ChatActivity : AppCompatActivity() {
 
         /** 兜底轮询间隔，远大于原来的 3 秒。 */
         private const val FALLBACK_INTERVAL_MS = 15_000L
+
+        /** 撤回窗口：与服务端 recall_message 里的 2 分钟校验保持一致。 */
+        private const val RECALL_WINDOW_MS = 120_000L
+
+        /** 引用跳转后高亮停留时长。 */
+        private const val HIGHLIGHT_MS = 1_600L
     }
 }

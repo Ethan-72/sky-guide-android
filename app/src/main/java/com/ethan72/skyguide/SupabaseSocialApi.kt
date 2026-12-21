@@ -79,7 +79,9 @@ data class SocialMessage(
     /** text（默认）或 sticker；sticker 时正文一般以 [表情] 占位，实际内容看 mediaUrl。 */
     val messageType: String = "text",
     /** sticker 消息的公开图片 URL；text 消息为 null。 */
-    val mediaUrl: String? = null
+    val mediaUrl: String? = null,
+    /** 是否已被发送方撤回：撤回后正文与媒体资源都不可见，双方只看到占位文案。 */
+    val isRecalled: Boolean = false
 )
 
 object SupabaseSocialApi {
@@ -586,7 +588,7 @@ object SupabaseSocialApi {
                 val body = get(
                     ctx,
                     "/rest/v1/chat_messages?select=id,sender_id,receiver_id,content,created_at," +
-                        "reply_to_id,reply_preview,message_type,media_url&" +
+                        "reply_to_id,reply_preview,message_type,media_url,is_recalled&" +
                         "$filter&order=created_at.asc&limit=300"
                 )
                 val arr = JSONArray(body)
@@ -603,7 +605,8 @@ object SupabaseSocialApi {
                             replyToId = parseLongOrNull(row, "reply_to_id"),
                             replyPreview = optStringOrNull(row, "reply_preview"),
                             messageType = optStringOrNull(row, "message_type") ?: "text",
-                            mediaUrl = optStringOrNull(row, "media_url")
+                            mediaUrl = optStringOrNull(row, "media_url"),
+                            isRecalled = row.optBoolean("is_recalled", false)
                         )
                     )
                 }
@@ -649,6 +652,36 @@ object SupabaseSocialApi {
                     payload.toString(),
                     "return=minimal"
                 )
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /**
+     * 撤回自己发送的消息。时间窗口（2 分钟）与“只能撤自己”的判定都在数据库
+     * recall_message 里做，客户端只做提前提示，敏感业务规则不依赖前端。
+     */
+    fun recallMessage(ctx: Context, messageId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val body = JSONObject().put("p_id", messageId).toString()
+                rpcCall(ctx, "recall_message", body)
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /**
+     * 只删自己这一侧：库里保留整行，仅把对应侧标记置 true，
+     * 对方记录与引用不受影响。物理删除一律不做。
+     */
+    fun deleteMessageForMe(ctx: Context, messageId: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val body = JSONObject().put("p_id", messageId).toString()
+                rpcCall(ctx, "delete_message_for_me", body)
                 Unit
             }
             main.post { callback(result) }

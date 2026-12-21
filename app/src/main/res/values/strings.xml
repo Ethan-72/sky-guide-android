@@ -287,4 +287,19 @@
     <string name="admin_forbidden">没有管理员权限</string>
     <string name="admin_loading">加载中…</string>
     <string name="admin_no_sky_id">未绑定</string>
+
+    <!-- 消息长按操作 / 撤回 / 软删除 -->
+    <string name="chat_action_copy">复制文本</string>
+    <string name="chat_action_quote">引用回复</string>
+    <string name="chat_action_recall">撤回</string>
+    <string name="chat_action_delete">删除</string>
+    <string name="chat_recalled_placeholder">[消息已撤回]</string>
+    <string name="chat_quote_recalled">[原消息已撤回]</string>
+    <string name="chat_copy_done">已复制</string>
+    <string name="chat_recall_expired">超过 2 分钟，无法撤回</string>
+    <string name="chat_recall_failed">撤回失败：%1$s</string>
+    <string name="chat_delete_failed">删除失败：%1$s</string>
+    <string name="chat_delete_confirm_title">删除这条消息？</string>
+    <string name="chat_delete_confirm_message">只在你这一侧删除，对方仍能看到这条记录。</string>
+    <string name="chat_quote_missing">原消息不存在或已撤回</string>
 </resources>

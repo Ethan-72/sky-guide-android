@@ -35,6 +35,18 @@ object ChatTime {
         return hhmmss.format(Date(parsed.time - offset * 60_000L))
     }
 
+    /**
+     * 把 timestamptz 字符串解析成 UTC 毫秒时间戳，用于撤回窗口等时间比较。
+     * 解析失败返回 null，调用方按“超时/不可撤回”处理，绝不放行。
+     */
+    @Synchronized
+    fun epochMillis(raw: String?): Long? {
+        val s = raw?.trim().orEmpty()
+        if (s.length < 19) return null
+        val parsed = runCatching { iso.parse(s.substring(0, 19)) }.getOrNull() ?: return null
+        return parsed.time - offsetMinutes(s) * 60_000L
+    }
+
     /** 解析尾部时区偏移，返回相对 UTC 的分钟数（东八区为 +480）。 */
     private fun offsetMinutes(s: String): Long {
         if (s.endsWith("Z") || s.endsWith("z")) return 0L
