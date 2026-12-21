@@ -12,6 +12,7 @@ import com.ethan72.skyguide.ChatActivity
 import com.ethan72.skyguide.R
 import com.ethan72.skyguide.SessionStore
 import com.ethan72.skyguide.SupabaseSocialApi
+import com.ethan72.skyguide.UnreadBadgeCenter
 
 /** 底部 Tab「消息」：按聊天对象聚合的最新会话列表，点进去就是真实聊天页。 */
 class MessageFragment : Fragment(R.layout.fragment_message) {
@@ -19,6 +20,11 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
     private var adapter: ConversationAdapter? = null
     private var emptyView: TextView? = null
     private var announceBanner: View? = null
+
+    /** 未读状态变化时重绘列表红点，跟着 UnreadBadgeCenter 的行动。 */
+    private val listener: () -> Unit = {
+        if (isAdded) adapter?.notifyDataSetChanged()
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val empty = view.findViewById<TextView>(R.id.tvEmptyMessages)
@@ -47,9 +53,17 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
      */
     override fun onResume() {
         super.onResume()
+        listener?.let { UnreadBadgeCenter.addListener(it) }
         loadConversations()
+        // 服务端未读统计刷新：会话红点与底部 Tab 角标用同一份数据，避免两处不一致
+        UnreadBadgeCenter.refreshFromServer(requireContext())
         // 管理员随时可能发/下架公告，切回 Tab 时刷新一次横幅
         refreshAnnouncementBanner()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        listener?.let { UnreadBadgeCenter.removeListener(it) }
     }
 
     /**

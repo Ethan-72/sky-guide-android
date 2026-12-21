@@ -12,6 +12,7 @@ import com.ethan72.skyguide.AvatarLoader
 import com.ethan72.skyguide.ChatConversation
 import com.ethan72.skyguide.ChatText
 import com.ethan72.skyguide.R
+import com.ethan72.skyguide.UnreadBadgeCenter
 
 /** 消息 Tab 的会话列表适配器：一行 = 一个聊天对象。 */
 class ConversationAdapter(
@@ -72,11 +73,11 @@ class ConversationAdapter(
             // 正文/库里数据不受影响；纯零宽或纯换行消息在这里统一显示占位，不留看不见的空白行
             tvLastMessage.text = ChatText.preview(item.lastMessage, PREVIEW_LIMIT) ?: "…"
             tvTime.text = formatTime(item.lastAt)
-            vUnread.visibility = if (ReadMarks.isUnread(itemView.context, item.peerId, item.lastAt)) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+            // 会话红点与底部 Tab 角标共用 UnreadBadgeCenter 这一份数据，两处永远一致；
+            // ReadMarks 只作离线兜底（服务端统计还没回来时不至于完全没红点）
+            val unread = UnreadBadgeCenter.hasUnread(item.peerId) ||
+                ReadMarks.isUnread(itemView.context, item.peerId, item.lastAt)
+            vUnread.visibility = if (unread) View.VISIBLE else View.GONE
             itemView.setOnClickListener { onClick(item) }
         }
     }

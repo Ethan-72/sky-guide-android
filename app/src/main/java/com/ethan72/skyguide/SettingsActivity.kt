@@ -210,6 +210,12 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** 退出登录/注销：清本地已读水位与全局未读集合，避免下个账号继承上一个账号的红点。 */
+    private fun clearLocalReadState() {
+        ReadMarks.clear(this)
+        UnreadBadgeCenter.reset()
+    }
+
     private fun showDarkModeSheet() {
         val current = ThemePrefs.mode(this)
         val index = modes.indexOf(current).takeIf { it >= 0 } ?: 0
@@ -247,6 +253,7 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(R.string.action_back, null)
             .setPositiveButton(R.string.settings_logout_ok) { _, _ ->
                 MessageNotifier.stop()
+                clearLocalReadState()
                 SessionStore.clear(this)
                 val intent = Intent(this, LoginActivity::class.java)
                 intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

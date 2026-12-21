@@ -244,6 +244,8 @@ class ChatActivity : AppCompatActivity() {
         if (peerId.isBlank() || myId.isBlank()) return
         // 进入会话即清零：不等轮询、不等消息返回，角标立刻消失
         UnreadBadgeCenter.clearFor(peerId)
+        // 同时把「已读到这里」写进服务端 chat_reads，冷启动/换设备都不会把红点补回来
+        SupabaseSocialApi.markChatRead(this, peerId)
         startRealtime()
     }
 
@@ -322,8 +324,9 @@ class ChatActivity : AppCompatActivity() {
         val inserted = adapter.append(msg)
         if (!inserted) return
         ReadMarks.mark(this, peerId, msg.createdAt)
-        // 会话已打开，同步把这个会话从全局未读集合里摘掉
+        // 会话已打开，同步把这个会话从全局未读集合里摘掉，并推进服务端已读水位
         UnreadBadgeCenter.clearFor(peerId)
+        SupabaseSocialApi.markChatRead(this, peerId)
 
         emptyView.visibility = View.GONE
         // 自己发的、或本来就在底部时，跟随滚动；翻历史时不打断
@@ -367,6 +370,7 @@ class ChatActivity : AppCompatActivity() {
             }
             val changed = adapter.submit(list)
             ReadMarks.mark(this, peerId, list.lastOrNull()?.createdAt)
+            SupabaseSocialApi.markChatRead(this, peerId)
             emptyView.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
             if (list.isNotEmpty() && (changed || scrollToBottom)) {
                 recyclerView.scrollToPosition(list.size - 1)

@@ -7,15 +7,18 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import java.lang.ref.WeakReference
 
 /**
- * 底部「消息」未读角标的全局入口。
+ * 底部「消息」未读角标 + 会话未读状态的全局唯一数据源。
  *
- * 数据来源优先级：
- * 1) chat_messages 的 Realtime INSERT（[MessageNotifier] 里那条进程内单连接）——收到即 +
- *    不再等下一次网络请求，这是「红点慢」的根因修复点；
- * 2) 进入某个会话立刻从待读集合里摘掉它（[clearFor]）；
- * 3) 定时轮询 [POLL_INTERVAL_MS] 只做兜底，校准服务端真实未读，防止断线期间漏计。
+ * 数据来源优先级（阶段十三起服务端为准）：
+ * 1) [SupabaseSocialApi.fetchUnreadSummary] 拉 chat_unread_summary：按 chat_reads 的
+ *    last_read_at 计算真实未读，冷启动、切前台、断线重连都以它为准，红点不丢不虚高；
+ * 2) chat_messages 的 Realtime INSERT（[MessageNotifier] 里那条进程内单连接）收到即 +1，
+ *    只为「立刻亮」服务，后续会被服务端校准覆盖；
+ * 3) 进入某个会话立刻摘掉它（[clearFor]），并同步把 chat_reads 写前进；
+ * 4) 定时轮询 [POLL_INTERVAL_MS] 兜底，防断线期间漏计。
  *
- * 角标语义与桌面端一致：未读「会话数」，不是消息条数。
+ * 角标语义与桌面端一致：未读「会话数」。会话列表项红点复用同一份数据（[hasUnread]），
+ * 保证底部角标与列表项永远一致。
  */
 object UnreadBadgeCenter {
 
@@ -36,8 +39,11 @@ object UnreadBadgeCenter {
         }
     }
 
-    /** 当前判定为「有未读」的会话 peerId 集合。 */
-    private val unreadPeers = LinkedHashSet<String>()
+    /** peerId -> 未读条数；只保留 >0 的会话，key 集合即「未读会话集合」。 */
+    private val unreadCounts = LinkedHashMap<String, Int>()
+
+    /** 会话列表等页面用它在红点变化时刷新。 */
+    private val listeners = LinkedHashSet<() -> Unit>()
 
     /** 主界面 onResume 挂上角标容器，并启动兜底轮询。 */
     fun attach(ctx: Context, nav: BottomNavigationView) {
@@ -46,6 +52,7 @@ object UnreadBadgeCenter {
         render()
         if (!polling) {
             polling = true
+            refreshFromServer(ctx.applicationContext)
             main.postDelayed(pollTask, POLL_INTERVAL_MS)
         }
     }
@@ -57,14 +64,30 @@ object UnreadBadgeCenter {
         main.removeCallbacks(pollTask)
     }
 
+    /** 注册未读状态变化的监听（会话列表刷新红点用）。 */
+    fun addListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    /** 该会话是否有未读：底部角标与会话列表项共用同一判定。 */
+    fun hasUnread(peerId: String): Boolean = unreadCounts[peerId]?.let { it > 0 } == true
+
+    fun countFor(peerId: String): Int = unreadCounts[peerId] ?: 0
+
     /**
      * Realtime 收到一条发给自己的新消息：立刻把该会话标记为未读并刷新角标。
-     * 由 [MessageNotifier] 调用，已在对应聊天室内的情况不会走到这里。
+     * 由 [MessageNotifier] 调用，已经在对应聊天室内的情况不会走到这里。
      */
     fun notifyIncoming(peerId: String) {
         if (peerId.isBlank()) return
         runOnMain {
-            if (unreadPeers.add(peerId)) render()
+            unreadCounts[peerId] = (unreadCounts[peerId] ?: 0) + 1
+            render()
+            notifyListeners()
         }
     }
 
@@ -72,37 +95,47 @@ object UnreadBadgeCenter {
     fun clearFor(peerId: String) {
         if (peerId.isBlank()) return
         runOnMain {
-            if (unreadPeers.remove(peerId)) render()
-        }
-    }
-
-    /** 退出登录/注销时清空。 */
-    fun reset() {
-        runOnMain {
-            unreadPeers.clear()
-            render()
-        }
-    }
-
-    /** 从服务端校准未读会话集合（兜底轮询与首次进入都走这里）。 */
-    fun refreshFromServer(ctx: Context) {
-        SupabaseSocialApi.fetchConversations(ctx) { result ->
-            val list = result.getOrNull() ?: return@fetchConversations
-            val computed = list
-                .filter { it.peerId.isNotBlank() }
-                .filter { ReadMarks.isUnread(ctx, it.peerId, it.lastAt) }
-                .map { it.peerId }
-            runOnMain {
-                unreadPeers.clear()
-                unreadPeers.addAll(computed)
+            if (unreadCounts.remove(peerId) != null) {
                 render()
+                notifyListeners()
             }
         }
     }
 
+    /** 退出登录/注销时清空（本地已读水位由调用方一并清）。 */
+    fun reset() {
+        runOnMain {
+            unreadCounts.clear()
+            render()
+            notifyListeners()
+        }
+    }
+
+    /** 用服务端统计整体覆盖本地未读集合：冷启动、切前台、轮询校准都走这里。 */
+    fun refreshFromServer(ctx: Context) {
+        if (!SessionStore.isLoggedIn(ctx)) {
+            reset()
+            return
+        }
+        SupabaseSocialApi.fetchUnreadSummary(ctx) { result ->
+            val map = result.getOrNull() ?: return@fetchUnreadSummary
+            runOnMain {
+                unreadCounts.clear()
+                unreadCounts.putAll(map.filterValues { it > 0 })
+                render()
+                notifyListeners()
+            }
+        }
+    }
+
+    private fun notifyListeners() {
+        if (listeners.isEmpty()) return
+        listeners.toList().forEach { it.invoke() }
+    }
+
     private fun render() {
         val nav = navRef?.get() ?: return
-        val count = unreadPeers.size
+        val count = unreadCounts.size
         if (count <= 0) {
             nav.removeBadge(R.id.tab_messages)
             return

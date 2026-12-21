@@ -688,6 +688,44 @@ object SupabaseSocialApi {
         }
     }
 
+    /**
+     * 把「我读到这里了」写进服务端 chat_reads，让未读红点跨设备/冷启动都准确。
+     * 走 security definer RPC，服务端只会把 last_read_at 往新的方向推进，不会被回退覆盖。
+     */
+    fun markChatRead(ctx: Context, peerId: String, callback: ((Result<Unit>) -> Unit)? = null) {
+        if (peerId.isBlank()) {
+            callback?.invoke(Result.success(Unit))
+            return
+        }
+        executor.execute {
+            val result = runCatching {
+                val body = JSONObject().put("p_peer", peerId).toString()
+                rpcCall(ctx, "mark_chat_read", body)
+                Unit
+            }
+            main.post { callback?.invoke(result) }
+        }
+    }
+
+    /** 服务端未读统计：peerId -> 未读条数，只统计发给我的、我还没读过的消息。 */
+    fun fetchUnreadSummary(ctx: Context, callback: (Result<Map<String, Int>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val raw = rpcCall(ctx, "chat_unread_summary", "{}")
+                val arr = JSONArray(raw)
+                val map = LinkedHashMap<String, Int>()
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val peer = optStringOrNull(row, "peer_id") ?: continue
+                    val count = row.optInt("unread_count", 0)
+                    if (count > 0) map[peer] = count
+                }
+                map
+            }
+            main.post { callback(result) }
+        }
+    }
+
     /** 从 JSON 行安全解析 bigint 字段；null / 缺失 / 非数字均返回 null。 */
     fun parseLongOrNull(row: JSONObject, key: String): Long? {
         if (row.isNull(key)) return null

@@ -157,6 +157,9 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             .setNegativeButton(R.string.action_back, null)
             .setPositiveButton(R.string.settings_logout_ok) { _, _ ->
                 MessageNotifier.stop()
+                // 清本地已读水位与未读集合，避免换账号后继承上一个账号的红点
+                com.ethan72.skyguide.ReadMarks.clear(ctx)
+                com.ethan72.skyguide.UnreadBadgeCenter.reset()
                 SessionStore.clear(ctx)
                 AvatarLoader.clear()
                 goLogin()
