@@ -1176,7 +1176,257 @@ object SupabaseSocialApi {
     /**
      * 注销账号：调用 security definer RPC 删除云端账号及全部业务数据。
      * 成功后调用方必须清本地会话并退出登录。
+     */    // ================= 阶段十二：公告系统 + 管理员中心 =================
+
+    data class Announcement(
+        val id: String,
+        val title: String,
+        val content: String,
+        val isActive: Boolean,
+        val isPinned: Boolean,
+        val createdAt: String
+    )
+
+    data class AdminUserRow(
+        val userId: String,
+        val nickname: String,
+        val skyId: String,
+        val role: String,
+        val friendCount: Int,
+        val messageCount: Int
+    )
+
+    data class GuestMessageRow(
+        val id: String,
+        val nickname: String,
+        val content: String,
+        val createdAt: String
+    )
+
+    private fun humanTime(raw: String): String =
+        raw.take(16).replace('T', ' ')
+
+    private fun parseAnnouncement(o: JSONObject): Announcement = Announcement(
+        id = o.optString("id"),
+        title = o.optString("title"),
+        content = o.optString("content"),
+        isActive = o.optBoolean("is_active", true),
+        isPinned = o.optBoolean("is_pinned", false),
+        createdAt = humanTime(o.optString("created_at"))
+    )
+
+    /**
+     * 匿名可读 GET：公告横幅游客也要能看到，所以只带 apikey。
+     * 有登录态时附带 Bearer，便于管理员读到已下架的公告。
      */
+    private fun getPublic(ctx: Context, path: String): String {
+        val token = SessionStore.accessToken(ctx)?.takeIf { it.isNotBlank() }
+        val builder = Request.Builder()
+            .url(baseUrl() + path)
+            .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .addHeader("Accept", "application/json")
+        if (token != null) builder.addHeader("Authorization", "Bearer $token")
+        client.newCall(builder.get().build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (response.code !in 200..299) throw httpError(response.code, body)
+            return body
+        }
+    }
+
+    private fun deleteOnce(path: String, token: String): Pair<Int, String> {
+        val request = Request.Builder()
+            .url(baseUrl() + path)
+            .delete()
+            .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Accept", "application/json")
+            .build()
+        client.newCall(request).execute().use { response ->
+            return response.code to response.body?.string().orEmpty()
+        }
+    }
+
+    private fun deleteRow(ctx: Context, path: String): String {
+        var token = accessTokenOrRefresh(ctx).orEmpty()
+        var result = deleteOnce(path, token)
+        if (result.first == 401) {
+            val fresh = refreshSession(ctx)
+            if (fresh != null) {
+                token = fresh
+                result = deleteOnce(path, token)
+            }
+        }
+        if (result.first !in 200..299) throw httpError(result.first, result.second)
+        return result.second
+    }
+
+    private fun rpcOnceOf(name: String, body: String, token: String): Pair<Int, String> {
+        val request = Request.Builder()
+            .url(baseUrl() + "/rest/v1/rpc/" + name)
+            .post(body.toRequestBody(jsonMedia))
+            .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Accept", "application/json")
+            .addHeader("Content-Type", "application/json")
+            .build()
+        client.newCall(request).execute().use { response ->
+            return response.code to response.body?.string().orEmpty()
+        }
+    }
+
+    /** 通用 RPC：失败时由 httpError 抛出权限异常，供调用方区分越权。 */
+    private fun rpcCall(ctx: Context, name: String, body: String = "{}"): String {
+        var token = accessTokenOrRefresh(ctx).orEmpty()
+        var result = rpcOnceOf(name, body, token)
+        if (result.first == 401) {
+            val fresh = refreshSession(ctx)
+            if (fresh != null) {
+                token = fresh
+                result = rpcOnceOf(name, body, token)
+            }
+        }
+        if (result.first !in 200..299) throw httpError(result.first, result.second)
+        return result.second
+    }
+
+    /** 读公告。onlyActive=true 时只返回上架公告（首页横幅用）。 */
+    fun fetchAnnouncements(
+        ctx: Context,
+        onlyActive: Boolean,
+        callback: (Result<List<Announcement>>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val query = "/rest/v1/announcements?select=id,title,content,is_active,is_pinned,created_at" +
+                    (if (onlyActive) "&is_active=eq.true" else "") +
+                    "&order=is_pinned.desc,created_at.desc&limit=50"
+                val arr = JSONArray(getPublic(ctx, query))
+                val list = ArrayList<Announcement>(arr.length())
+                for (i in 0 until arr.length()) list.add(parseAnnouncement(arr.getJSONObject(i)))
+                list
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 发布公告：后端 RLS 要求 is_admin()，普通用户会被 42501 拒绝。 */
+    fun createAnnouncement(
+        ctx: Context,
+        title: String,
+        content: String,
+        pinned: Boolean,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        executor.execute {
+            val payload = JSONObject()
+                .put("title", title)
+                .put("content", content)
+                .put("is_active", true)
+                .put("is_pinned", pinned)
+                .toString()
+            val result = runCatching {
+                write(ctx, "/rest/v1/announcements", "POST", payload, "return=minimal")
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    fun updateAnnouncement(
+        ctx: Context,
+        id: String,
+        title: String,
+        content: String,
+        isActive: Boolean,
+        isPinned: Boolean,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        executor.execute {
+            val payload = JSONObject()
+                .put("title", title)
+                .put("content", content)
+                .put("is_active", isActive)
+                .put("is_pinned", isPinned)
+                .toString()
+            val result = runCatching {
+                write(ctx, "/rest/v1/announcements?id=eq.$id", "PATCH", payload, "return=minimal")
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    fun deleteAnnouncement(ctx: Context, id: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                deleteRow(ctx, "/rest/v1/announcements?id=eq.$id")
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 管理员查看游客留言列表。 */
+    fun fetchGuestMessages(ctx: Context, callback: (Result<List<GuestMessageRow>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val arr = JSONArray(
+                    get(ctx, "/rest/v1/messages?select=id,nickname,content,created_at&order=created_at.desc&limit=200")
+                )
+                val list = ArrayList<GuestMessageRow>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(
+                        GuestMessageRow(
+                            id = o.optString("id"),
+                            nickname = o.optString("nickname"),
+                            content = o.optString("content"),
+                            createdAt = humanTime(o.optString("created_at"))
+                        )
+                    )
+                }
+                list
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 管理员删除违规留言；普通用户会被 RLS 拒绝（影响 0 行或 42501）。 */
+    fun deleteGuestMessage(ctx: Context, id: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                deleteRow(ctx, "/rest/v1/messages?id=eq.$id")
+                Unit
+            }
+            main.post { callback(result) }
+        }
+    }
+
+    /** 管理员只读用户概览，走后端 security definer RPC，非管理员报 ADMIN_ONLY。 */
+    fun fetchAdminUsers(ctx: Context, callback: (Result<List<AdminUserRow>>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val arr = JSONArray(rpcCall(ctx, "admin_users_overview"))
+                val list = ArrayList<AdminUserRow>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(
+                        AdminUserRow(
+                            userId = o.optString("user_id"),
+                            nickname = o.optString("nickname"),
+                            skyId = o.optString("sky_id"),
+                            role = o.optString("role"),
+                            friendCount = o.optInt("friend_count", 0),
+                            messageCount = o.optInt("message_count", 0)
+                        )
+                    )
+                }
+                list
+            }
+            main.post { callback(result) }
+        }
+    }
+
     fun deleteMyAccount(ctx: Context, callback: (Result<Unit>) -> Unit) {
         executor.execute {
             val result = runCatching {

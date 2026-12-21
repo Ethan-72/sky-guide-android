@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -17,11 +18,13 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
 
     private var adapter: ConversationAdapter? = null
     private var emptyView: TextView? = null
+    private var announceBanner: View? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val empty = view.findViewById<TextView>(R.id.tvEmptyMessages)
         val recyclerView = view.findViewById<RecyclerView>(R.id.rvConversations)
         emptyView = empty
+        announceBanner = view.findViewById(R.id.announceBanner)
 
         val listAdapter = ConversationAdapter { conversation ->
             val intent = Intent(requireContext(), ChatActivity::class.java)
@@ -35,6 +38,7 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
         recyclerView.adapter = listAdapter
 
         loadConversations()
+        refreshAnnouncementBanner()
     }
 
     /**
@@ -44,6 +48,37 @@ class MessageFragment : Fragment(R.layout.fragment_message) {
     override fun onResume() {
         super.onResume()
         loadConversations()
+        // 管理员随时可能发/下架公告，切回 Tab 时刷新一次横幅
+        refreshAnnouncementBanner()
+    }
+
+    /**
+     * 公告横幅：只拉 is_active=true 的公告，置顶排前面（后端已排序）。
+     * 没有公告时整块 GONE，不显示空占位；点横幅看完整内容。
+     */
+    private fun refreshAnnouncementBanner() {
+        val ctx = context ?: return
+        val banner = announceBanner ?: return
+        SupabaseSocialApi.fetchAnnouncements(ctx, true) { result ->
+            if (!isAdded) return@fetchAnnouncements
+            val item = result.getOrNull()?.firstOrNull()
+            if (item == null) {
+                banner.visibility = View.GONE
+                return@fetchAnnouncements
+            }
+            val titleView = banner.findViewById<TextView>(R.id.tvAnnounceTitle)
+            val bodyView = banner.findViewById<TextView>(R.id.tvAnnounceBody)
+            titleView.text = if (item.isPinned) "\u7f6e\u9876 \u00b7 " + item.title else item.title
+            bodyView.text = item.content
+            banner.visibility = View.VISIBLE
+            banner.setOnClickListener {
+                AlertDialog.Builder(ctx)
+                    .setTitle(item.title)
+                    .setMessage(item.content)
+                    .setPositiveButton(R.string.action_got_it, null)
+                    .show()
+            }
+        }
     }
 
     private fun showEmpty(text: CharSequence) {

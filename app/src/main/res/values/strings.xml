@@ -242,4 +242,49 @@
     <string name="scan_source_camera">扫描二维码</string>
     <string name="scan_source_gallery">从相册识别</string>
     <string name="scan_gallery_not_found">图片里没有识别到二维码</string>
+
+    <!-- 阶段十二：设置页缓存清理 / 管理员中心 / 公告 -->
+    <string name="settings_cache">清理缓存</string>
+    <string name="settings_cache_calculating">计算中…</string>
+    <string name="settings_cache_confirm">将清理 WebView 缓存、图片缓存和临时文件，不会退出登录、不会删除聊天记录。确定清理吗？</string>
+    <string name="settings_cache_cleared">已清理 %1$s</string>
+    <string name="settings_cache_none">暂无可清理的缓存</string>
+    <string name="settings_cache_failed">清理失败：%1$s</string>
+
+    <string name="admin_title">管理员中心</string>
+    <string name="admin_tab_announcements">公告</string>
+    <string name="admin_tab_messages">留言</string>
+    <string name="admin_tab_users">用户</string>
+    <string name="admin_new_announcement">发布公告</string>
+    <string name="admin_action_edit">编辑</string>
+    <string name="admin_action_delete">删除</string>
+    <string name="admin_action_pin">置顶</string>
+    <string name="admin_action_unpin">取消置顶</string>
+    <string name="admin_action_offline">下架</string>
+    <string name="admin_action_online">上架</string>
+    <string name="admin_empty">暂无数据</string>
+    <string name="admin_load_failed">加载失败：%1$s</string>
+    <string name="admin_saving">处理中…</string>
+    <string name="admin_saved">已完成</string>
+    <string name="admin_delete_confirm">确定删除吗？删除后无法恢复。</string>
+    <string name="admin_hint_title">公告标题</string>
+    <string name="admin_hint_content">公告内容</string>
+    <string name="admin_title_required">标题和内容不能为空</string>
+    <string name="admin_create_title">发布公告</string>
+    <string name="admin_edit_title">编辑公告</string>
+    <string name="admin_state_pinned">已置顶</string>
+    <string name="admin_state_active">展示中</string>
+    <string name="admin_state_inactive">已下架</string>
+    <string name="admin_message_guest">游客</string>
+    <string name="admin_user_role">%1$s</string>
+
+    <string name="announce_title">公告</string>
+    <string name="announce_view_detail">查看详情</string>
+    <string name="admin_action_cancel">取消</string>
+    <string name="admin_action_save">保存</string>
+    <string name="admin_stats">好友 %1$d · 消息 %2$d</string>
+    <string name="admin_role_user">普通用户</string>
+    <string name="admin_forbidden">没有管理员权限</string>
+    <string name="admin_loading">加载中…</string>
+    <string name="admin_no_sky_id">未绑定</string>
 </resources>

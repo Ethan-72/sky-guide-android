@@ -129,11 +129,18 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
                 .show()
         }
 
-        // 管理员入口：邮箱来自本地会话，缺失时回退到 token 里的 email
+        // 管理员入口：邮箱来自本地会话，缺失时回退到 token 里的 email。
+        // 普通用户必须彻底 GONE（用 GONE 而不是 INVISIBLE，避免占位泄漏入口）。
         val isAdmin = SupabaseSocialApi.isAdminAccount(ctx)
         boxAdmin.visibility = if (isAdmin) View.VISIBLE else View.GONE
         view.findViewById<View>(R.id.rowAdmin).setOnClickListener {
-            Toast.makeText(ctx, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
+            if (!SupabaseSocialApi.isAdminAccount(ctx)) {
+                // 会话期间掉登录/换账号时兜底，入口立即收起
+                boxAdmin.visibility = View.GONE
+                Toast.makeText(ctx, R.string.admin_forbidden, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            startActivity(Intent(ctx, com.ethan72.skyguide.AdminActivity::class.java))
         }
 
         btnProfileAuth.setOnClickListener {

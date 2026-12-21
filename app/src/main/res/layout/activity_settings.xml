@@ -106,7 +106,7 @@
                     android:background="#1AFFFFFF" />
 
                 <LinearLayout
-                    android:id="@+id/rowLanguage"
+                    android:id="@+id/rowCache"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:background="?attr/selectableItemBackground"
@@ -121,14 +121,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/settings_language"
+                        android:text="@string/settings_cache"
                         android:textColor="@color/text_primary"
                         android:textSize="16sp" />
 
                     <TextView
+                        android:id="@+id/tvCacheValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/settings_language_value"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp" />
 

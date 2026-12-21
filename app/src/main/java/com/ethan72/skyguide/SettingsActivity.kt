@@ -3,23 +3,29 @@ package com.ethan72.skyguide
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.ethan72.skyguide.fragments.ProfileFragment
+import java.io.File
+import java.util.Locale
 
 /**
  * 设置页。
  *
- * - 深色模式走底部弹窗三选一（跟随系统 / 深色 / 浅色），立即生效；
- * - 语言暂为占位；关于/免责声明；版本号取 PackageManager；
- * - 管理员入口只在登录邮箱为 root@sky.com 时出现；
+ * - 深色模式走弹窗三选一（跟随系统 / 深色 / 浅色），立即生效并同步 WebView/H5；
+ * - 清理缓存：真实统计并清理 WebView 缓存 / 图片缓存 / 临时文件，不动登录态与聊天数据；
+ * - 语言：当前无真实多语言实现，入口已隐藏，避免点击只弹「开发中」；
+ * - 关于/免责声明；版本号取 PackageManager；
+ * - 管理员入口只在登录邮箱为 root@sky.com 时出现，进入管理员中心（后端 RLS 二次校验）；
  * - 底部红色按钮：已登录为「退出登录」，游客为「去登录」。
  */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var tvDarkModeValue: TextView
+    private lateinit var tvCacheValue: TextView
     private lateinit var btnAuthAction: android.widget.Button
     private lateinit var btnDeleteAccount: android.widget.Button
 
@@ -41,14 +47,13 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
 
         tvDarkModeValue = findViewById(R.id.tvDarkModeValue)
+        tvCacheValue = findViewById(R.id.tvCacheValue)
         btnAuthAction = findViewById(R.id.btnAuthAction)
         btnDeleteAccount = findViewById(R.id.btnDeleteAccount)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.rowDarkMode).setOnClickListener { showDarkModeSheet() }
-        findViewById<View>(R.id.rowLanguage).setOnClickListener {
-            Toast.makeText(this, R.string.settings_language_wip, Toast.LENGTH_SHORT).show()
-        }
+        findViewById<View>(R.id.rowCache).setOnClickListener { confirmClearCache() }
         findViewById<View>(R.id.rowAbout).setOnClickListener { showAbout() }
 
         val rowAdmin = findViewById<View>(R.id.rowAdmin)
@@ -57,7 +62,7 @@ class SettingsActivity : AppCompatActivity() {
         val isAdmin = email.isNotBlank() && email.equals(ProfileFragment.ADMIN_EMAIL, ignoreCase = true)
         boxAdmin.visibility = if (isAdmin) View.VISIBLE else View.GONE
         rowAdmin.setOnClickListener {
-            Toast.makeText(this, R.string.toast_coming_soon, Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, AdminActivity::class.java))
         }
 
         findViewById<TextView>(R.id.tvVersion).text = runCatching {
@@ -81,6 +86,93 @@ class SettingsActivity : AppCompatActivity() {
         val loggedIn = SessionStore.isLoggedIn(this) && !SessionStore.email(this).isNullOrBlank()
         btnAuthAction.setText(if (loggedIn) R.string.settings_logout else R.string.settings_login)
         btnDeleteAccount.visibility = if (loggedIn) View.VISIBLE else View.GONE
+        refreshCacheSize()
+    }
+
+    /** 参与清理的所有缓存目录：应用 cache / code_cache / 外部 cache。 */
+    private fun cacheDirs(): List<File> {
+        val dirs = ArrayList<File>(3)
+        cacheDir?.let { dirs.add(it) }
+        codeCacheDir?.let { dirs.add(it) }
+        externalCacheDir?.let { dirs.add(it) }
+        return dirs
+    }
+
+    private fun dirSize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        val children = dir.listFiles() ?: return 0L
+        var total = 0L
+        for (child in children) {
+            total += if (child.isDirectory) dirSize(child) else child.length()
+        }
+        return total
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    /** 后台统计缓存占用，只读不写，用于入口右侧展示。 */
+    private fun refreshCacheSize() {
+        tvCacheValue.setText(R.string.settings_cache_calculating)
+        Thread {
+            val total = cacheDirs().sumOf { dirSize(it) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) tvCacheValue.text = formatSize(total)
+            }
+        }.start()
+    }
+
+    private fun confirmClearCache() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_cache)
+            .setMessage(R.string.settings_cache_confirm)
+            .setNegativeButton(R.string.action_back, null)
+            .setPositiveButton(R.string.settings_cache) { _, _ -> clearCacheFiles() }
+            .show()
+    }
+
+    /**
+     * 真实清理：删除 cache/code_cache/external cache 下的文件 + WebView HTTP 缓存 + 头像内存缓存。
+     * 不动 SharedPreferences（登录态 SessionStore 在里面）、不动 WebView 的 Cookies/localStorage，
+     * 也不动聊天数据库，所以清理后仍然是登录状态、会话列表照常。
+     */
+    private fun clearCacheFiles() {
+        val ctx = applicationContext
+        Thread {
+            val before = cacheDirs().sumOf { dirSize(it) }
+            var error: String? = null
+            try {
+                for (dir in cacheDirs()) {
+                    dir.listFiles()?.forEach { child -> runCatching { child.deleteRecursively() } }
+                }
+            } catch (e: Exception) {
+                error = e.message
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                runCatching { WebView(ctx).clearCache(true) }
+                AvatarLoader.clear()
+                if (error != null) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.settings_cache_failed, error.orEmpty()),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val freed = (before - cacheDirs().sumOf { dirSize(it) }).coerceAtLeast(0L)
+                    val msg = if (freed <= 0L) {
+                        getString(R.string.settings_cache_none)
+                    } else {
+                        getString(R.string.settings_cache_cleared, formatSize(freed))
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+                refreshCacheSize()
+            }
+        }.start()
     }
 
     /** 注销账号：二次确认不可恢复，成功后清云端数据 + 本地会话并回登录页。 */
